@@ -65,6 +65,12 @@ decTest_SRCS += filterTest_registerRecordDeviceDriver.cpp
 testHarness_SRCS += decTest.c
 TESTS += decTest
 
+TESTPROD_HOST += infoFieldTest
+infoFieldTest_SRCS += infoFieldTest.c
+infoFieldTest_SRCS += filterTest_registerRecordDeviceDriver.cpp
+testHarness_SRCS += infoFieldTest.c
+TESTS += infoFieldTest
+
 # epicsRunFilterTests runs all the test programs in a known working order.
 testHarness_SRCS += epicsRunFilterTests.c
 

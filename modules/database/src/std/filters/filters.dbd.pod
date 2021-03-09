@@ -49,6 +49,9 @@
 =item * L<User Tag Filter C<<< {utag:{E<hellip>}} >>>
     |/"User Tag Filter utag">
 
+=item * L<Info Field Filter C<<< {info:{E<hellip>}} >>>
+    |/"Info Field Filter info">
+
 =back
 
 =back
@@ -555,5 +558,65 @@ To read a channel only when the UTAG value is even (bit 0 is 0):
 
  Hal$ camonitor 'test:channel' 'test:channel.{utag:{m:1, v:0}}'
  ...
+
+=cut
+
+registrar(infoInitialize)
+
+=head3 Info Field Filter C<"info">
+
+This filter gives access to the info fields of a record.
+
+Note: When monitoring info fields, updates are triggered by the VAL field
+or by whatever other record field is referenced before the filter,
+not by changes of the info field string.
+This is a limitation of the implementation as a filter.
+At the moment, nothing modifies info fields at run-time.
+
+=head4 Parameters
+
+=over
+
+=item Name C<"name"> or C<"n">
+
+The name of the info field.
+Currently, there is an implementation limit of 40 chars
+for the name length (including the terminating null byte).
+
+=item Long String Flag C<"longstr"> or C<"l">
+
+If this optional flag is C<"yes">, C<"on">, or C<1>, the info field is returned
+as an array of C<CHAR>.
+If it is C<"no">, C<"off">, or C<0>, the info field is returned as a C<STRING>,
+truncated to 40 characters if necessary.
+
+The default is C<"auto">, which will use C<STRING> for sufficiently short info
+strings and array of C<CHAR> for long info strings.
+
+If the filter is called as C<"info$"> instead of C<"info">, the default for
+C<"longstr"> is C<"yes">.
+
+=back
+
+=head4 Example
+
+Assuming the record C<test:channel> has:
+
+  info(infoFieldName, "Some String")
+  info(Q:group, {
+    "grp:name": {
+        "X": {+channel:"VAL"}
+    }
+  }
+
+To read the value of an info field:
+
+ $ caget 'test:channel.{info:{name:"infoFieldName"}}
+ $ caget -S 'test:channel.{info:{name:"infoFieldName",l:"yes"}}
+ $ camonitor -S 'test:channel.PACT{info$:{n:"Q:group"}}
+
+The last example uses the C<PACT> field which will never send monitor updates.
+This can be used to minimize network traffic in UIs which always set
+monitors for all displayed PVs.
 
 =cut

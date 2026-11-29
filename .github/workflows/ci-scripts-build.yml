@@ -244,6 +244,9 @@ jobs:
       if: ${{ always() }}
       run: python .ci/cue.py -T 5M test-results
 
+  rtems-builder:
+    uses: thelunatic/rtems-builder/.github/workflows/rtems-common.yml@main
+
   docker:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest

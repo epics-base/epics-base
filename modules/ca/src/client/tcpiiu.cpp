@@ -1177,6 +1177,12 @@ bool tcpiiu::processIncoming (
                 this->curMsg.m_postsize = this->recvQue.popUInt32 ();
                 this->curMsg.m_count = this->recvQue.popUInt32 ();
             }
+            if ( this->curMsg.m_postsize >= CA_POSTSIZE_LIMIT) {
+                this->printFormated ( mgr.cbGuard,
+                                    "CAC: server sent payload 0x%x exceeds safety limit\n",
+                                    this->curMsg.m_postsize );
+                return false;
+            }
             this->msgHeaderAvailable = true;
 #           ifdef DEBUG
                 epicsGuard < epicsMutex > guard ( this->mutex );
@@ -1212,10 +1218,13 @@ bool tcpiiu::processIncoming (
             arrayElementCount newsize;
 
             if ( !this->cacRef.tcpLargeRecvBufFreeList ) {
+                STATIC_ASSERT(CA_POSTSIZE_LIMIT <= 0xfffff000);
                 // round size up to multiple of 4K
                 newsize = ((this->curMsg.m_postsize-1)|0xfff)+1;
+                if (newsize==0) {
+                    // overflow, ignore message (paranoia)
 
-                if ( this->curDataMax <= MAX_TCP ) {
+                } else if ( this->curDataMax <= MAX_TCP ) {
                     // small -> large
                     newbuf = (char*)malloc(newsize);
 

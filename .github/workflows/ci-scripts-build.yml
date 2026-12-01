@@ -244,6 +244,68 @@ jobs:
       if: ${{ always() }}
       run: python .ci/cue.py -T 5M test-results
 
+  rtems-builder:
+    uses: thelunatic/rtems-builder/.github/workflows/rtems-common.yml@main
+    with:
+      targets: |
+        [
+          {
+            "name": "Ub-24 gcc + RT-6 pc686",
+            "cross": "RTEMS-pc686-qemu@6",
+            "arch": "i386",
+            "bsp": "pc686"
+          },
+          {
+            "name": "Ub-24 gcc + RT-6 beatnik",
+            "cross": "RTEMS-beatnik@6",
+            "arch": "powerpc",
+            "bsp": "beatnik",
+            "test": "NO"
+          },
+          {
+            "name": "Ub-24 gcc + RT-6 xilinx_zynq_a9_qemu",
+            "cross": "RTEMS-xilinx_zynq_a9_qemu@6",
+            "arch": "arm",
+            "bsp": "xilinx_zynq_a9_qemu",
+            "test": "NO"
+          },
+          {
+            "name": "Ub-24 gcc + RT-6 uC5282",
+            "cross": "RTEMS-uC5282@6",
+            "arch": "m68k",
+            "bsp": "uC5282",
+            "test": "NO"
+          },
+          {
+            "name": "Ub-24 gcc + RT-6 mvme2100",
+            "cross": "RTEMS-mvme2100@6",
+            "arch": "powerpc",
+            "bsp": "mvme2100",
+            "test": "NO"
+          },
+          {
+            "name": "Ub-24 gcc + RT-6 mvme2700",
+            "cross": "RTEMS-mvme2700@6",
+            "arch": "powerpc",
+            "bsp": "mvme2700",
+            "test": "NO"
+          },
+          {
+            "name": "Ub-24 gcc + RT-6 mvme5100",
+            "cross": "RTEMS-mvme5100@6",
+            "arch": "powerpc",
+            "bsp": "mvme5100",
+            "test": "NO"
+          },
+          {
+            "name": "Ub-24 gcc + RT-6 mvme3100",
+            "cross": "RTEMS-mvme3100@6",
+            "arch": "powerpc",
+            "bsp": "mvme3100",
+            "test": "NO"
+          }
+        ]
+
   docker:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest

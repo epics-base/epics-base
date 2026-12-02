@@ -30,14 +30,14 @@ void epicsThreadShowInfo(epicsThreadOSD *pthreadInfo, unsigned int level)
         int policy;
         int priority = 0;
 
-        if(pthreadInfo->tid) {
+        if(epicsThreadGetPosixThreadId(pthreadInfo)) {
             int status;
-            status = pthread_getschedparam(pthreadInfo->tid,&policy,&param);
+            status = pthread_getschedparam(epicsThreadGetPosixThreadId(pthreadInfo),&policy,&param);
             if(!status) priority = param.sched_priority;
         }
         fprintf(epicsGetStdout(),"%16.16s %14p %12lu    %3d%8d %8.8s\n",
              pthreadInfo->name,
-             pthreadInfo,(unsigned long)pthreadInfo->tid,
+             pthreadInfo,(unsigned long)epicsThreadGetPosixThreadId(pthreadInfo),
              epicsThreadGetPriority(pthreadInfo),priority,
              epicsThreadIsSuspended(pthreadInfo)?"SUSPEND":"OK");
     }
@@ -45,7 +45,7 @@ void epicsThreadShowInfo(epicsThreadOSD *pthreadInfo, unsigned int level)
 
 static void thread_hook(epicsThreadId pthreadInfo)
 {
-    pthread_setname_np(pthreadInfo->tid, pthreadInfo->name);
+    pthread_setname_np(epicsThreadGetPosixThreadId(pthreadInfo), pthreadInfo->name);
 }
 
 EPICS_THREAD_HOOK_ROUTINE epicsThreadHookDefault = thread_hook;

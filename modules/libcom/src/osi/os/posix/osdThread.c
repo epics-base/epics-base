@@ -91,11 +91,53 @@ typedef struct {
 static pthread_key_t getpthreadInfo;
 static pthread_mutex_t onceLock;
 static pthread_mutex_t listLock;
+/* serializes epicsThreadSetPriority() */
+static pthread_mutex_t prioLock;
 static ELLLIST pthreadList = ELLLIST_INIT;
 static commonAttr *pcommonAttr = 0;
 static int epicsThreadOnceCalled = 0;
 static int wantPrioScheduling = 0;
+
+/* osiPriority and isSuspended are the only members of epicsThreadOSD
+ * which change after the thread has been created, and are read
+ * without a lock.
+ */
+#ifdef __ATOMIC_RELAXED
+#  define loadRelaxed(p)    __atomic_load_n(p, __ATOMIC_RELAXED)
+#  define storeRelaxed(p,v) __atomic_store_n(p, v, __ATOMIC_RELAXED)
+#else
+#  define loadRelaxed(p)    ((unsigned)epicsAtomicGetIntT((int*)(p)))
+#  define storeRelaxed(p,v) epicsAtomicSetIntT((int*)(p), (int)(v))
+#endif
 
+/* tid is stored by both the creating thread, after pthread_create(),
+ * and the new thread, before it is added to pthreadList, as either may
+ * run first.  Both store the same value.  Everyone else reads it only
+ * after one of these stores, through the creator's return value or the
+ * thread list, so all accesses after creation use getTid().
+ */
+static void setTid(epicsThreadOSD *pthreadInfo, pthread_t tid)
+{
+#ifdef __ATOMIC_RELAXED
+    __atomic_store(&pthreadInfo->tid, &tid, __ATOMIC_RELEASE);
+#else
+    pthreadInfo->tid = tid;
+    epicsAtomicWriteMemoryBarrier();
+#endif
+}
+
+static pthread_t getTid(const epicsThreadOSD *pthreadInfo)
+{
+#ifdef __ATOMIC_RELAXED
+    pthread_t tid;
+    __atomic_load(&pthreadInfo->tid, &tid, __ATOMIC_ACQUIRE);
+    return tid;
+#else
+    epicsAtomicReadMemoryBarrier();
+    return pthreadInfo->tid;
+#endif
+}
+
 static epicsThreadOSD *createImplicit(void);
 
 #define checkStatus(status,message) \
@@ -126,7 +168,7 @@ if(status) { \
 }
 
 
-LIBCOM_API int epicsThreadGetPosixPriority(epicsThreadId pthreadInfo)
+static int posixPriority(unsigned int osiPriority)
 {
 #if defined(_POSIX_THREAD_PRIORITY_SCHEDULING) && _POSIX_THREAD_PRIORITY_SCHEDULING > 0
     double maxPriority,minPriority,slope,oss;
@@ -136,33 +178,36 @@ LIBCOM_API int epicsThreadGetPosixPriority(epicsThreadId pthreadInfo)
     maxPriority = (double)pcommonAttr->maxPriority;
     minPriority = (double)pcommonAttr->minPriority;
     slope = (maxPriority - minPriority)/100.0;
-    oss = (double)pthreadInfo->osiPriority * slope + minPriority;
+    oss = (double)osiPriority * slope + minPriority;
     return((int)oss);
 #else
     return 0;
 #endif /* _POSIX_THREAD_PRIORITY_SCHEDULING */
 }
 
-static void setSchedulingPolicy(epicsThreadOSD *pthreadInfo,int policy)
+LIBCOM_API int epicsThreadGetPosixPriority(epicsThreadId pthreadInfo)
+{
+    return posixPriority(epicsThreadGetPriority(pthreadInfo));
+}
+
+static void setSchedulingPolicy(epicsThreadOSD *pthreadInfo,
+    pthread_attr_t *attr, int policy)
 {
 #if defined(_POSIX_THREAD_PRIORITY_SCHEDULING) && _POSIX_THREAD_PRIORITY_SCHEDULING > 0
+    struct sched_param schedParam;
     int status;
 
     if(!pcommonAttr->usePolicy) return;
 
-    status = pthread_attr_getschedparam(
-        &pthreadInfo->attr,&pthreadInfo->schedParam);
+    status = pthread_attr_getschedparam(attr,&schedParam);
     checkStatusOnce(status,"pthread_attr_getschedparam");
-    pthreadInfo->schedParam.sched_priority = epicsThreadGetPosixPriority(pthreadInfo);
+    schedParam.sched_priority = posixPriority(pthreadInfo->osiPriority);
     pthreadInfo->schedPolicy = policy;
-    status = pthread_attr_setschedpolicy(
-        &pthreadInfo->attr,policy);
+    status = pthread_attr_setschedpolicy(attr,policy);
     checkStatusOnce(status,"pthread_attr_setschedpolicy");
-    status = pthread_attr_setschedparam(
-        &pthreadInfo->attr,&pthreadInfo->schedParam);
+    status = pthread_attr_setschedparam(attr,&schedParam);
     checkStatusOnce(status,"pthread_attr_setschedparam");
-    status = pthread_attr_setinheritsched(
-        &pthreadInfo->attr,PTHREAD_EXPLICIT_SCHED);
+    status = pthread_attr_setinheritsched(attr,PTHREAD_EXPLICIT_SCHED);
     checkStatusOnce(status,"pthread_attr_setinheritsched");
 #endif /* _POSIX_THREAD_PRIORITY_SCHEDULING */
 }
@@ -186,13 +231,37 @@ static epicsThreadOSD * create_threadInfo(const char *name)
     return pthreadInfo;
 }
 
+/* Initialize the creation attributes.  These are only needed by
+ * pthread_create(), so they are not kept in epicsThreadOSD.
+ */
+static int init_attr(pthread_attr_t *attr, unsigned int stackSize,
+    unsigned joinable)
+{
+    int status;
+
+    status = pthread_attr_init(attr);
+    checkStatusOnce(status,"pthread_attr_init");
+    if(status) return status;
+    if(!joinable){
+        status = pthread_attr_setdetachstate(attr, PTHREAD_CREATE_DETACHED);
+        checkStatusOnce(status,"pthread_attr_setdetachstate");
+    }
+#if defined (_POSIX_THREAD_ATTR_STACKSIZE)
+#if ! defined (OSITHREAD_USE_DEFAULT_STACK)
+    status = pthread_attr_setstacksize(attr,(size_t)stackSize);
+    checkStatusOnce(status,"pthread_attr_setstacksize");
+#endif /*OSITHREAD_USE_DEFAULT_STACK*/
+#endif /*_POSIX_THREAD_ATTR_STACKSIZE*/
+    status = pthread_attr_setscope(attr,PTHREAD_SCOPE_PROCESS);
+    if(errVerbose) checkStatusOnce(status,"pthread_attr_setscope");
+    return 0;
+}
+
 static epicsThreadOSD * init_threadInfo(const char *name,
-    unsigned int priority, unsigned int stackSize,
-    EPICSTHREADFUNC funptr,void *parm,
+    unsigned int priority, EPICSTHREADFUNC funptr, void *parm,
     unsigned joinable)
 {
     epicsThreadOSD *pthreadInfo;
-    int status;
 
     pthreadInfo = create_threadInfo(name);
     if(!pthreadInfo)
@@ -200,22 +269,6 @@ static epicsThreadOSD * init_threadInfo(const char *name,
     pthreadInfo->createFunc = funptr;
     pthreadInfo->createArg = parm;
     pthreadInfo->joinable = !!joinable; /* ensure 0 or 1 for later atomic compare+swap */
-    status = pthread_attr_init(&pthreadInfo->attr);
-    checkStatusOnce(status,"pthread_attr_init");
-    if(status) return 0;
-    if(!joinable){
-        status = pthread_attr_setdetachstate(
-            &pthreadInfo->attr, PTHREAD_CREATE_DETACHED);
-        checkStatusOnce(status,"pthread_attr_setdetachstate");
-    }
-#if defined (_POSIX_THREAD_ATTR_STACKSIZE)
-#if ! defined (OSITHREAD_USE_DEFAULT_STACK)
-    status = pthread_attr_setstacksize( &pthreadInfo->attr,(size_t)stackSize);
-    checkStatusOnce(status,"pthread_attr_setstacksize");
-#endif /*OSITHREAD_USE_DEFAULT_STACK*/
-#endif /*_POSIX_THREAD_ATTR_STACKSIZE*/
-    status = pthread_attr_setscope(&pthreadInfo->attr,PTHREAD_SCOPE_PROCESS);
-    if(errVerbose) checkStatusOnce(status,"pthread_attr_setscope");
     pthreadInfo->osiPriority = priority;
     return(pthreadInfo);
 }
@@ -233,8 +286,6 @@ static void free_threadInfo(void* raw)
     status = pthread_mutex_unlock(&listLock);
     checkStatusQuit(status,"pthread_mutex_unlock","free_threadInfo");
     epicsEventDestroy(pthreadInfo->suspendEvent);
-    status = pthread_attr_destroy(&pthreadInfo->attr);
-    checkStatusQuit(status,"pthread_attr_destroy","free_threadInfo");
     free(pthreadInfo);
 }
 
@@ -362,6 +413,9 @@ static void once(void)
                         "pthread_key_create","epicsThreadInit");
     status = osdPosixMutexInit(&onceLock,PTHREAD_MUTEX_DEFAULT);
     checkStatusOnceQuit(status,"osdPosixMutexInit","epicsThreadInit");
+    /* no priority inheritance, it is slow under contention */
+    status = pthread_mutex_init(&prioLock,NULL);
+    checkStatusOnceQuit(status,"pthread_mutex_init","epicsThreadInit");
     status = osdPosixMutexInit(&listLock,PTHREAD_MUTEX_DEFAULT);
     checkStatusOnceQuit(status,"osdPosixMutexInit","epicsThreadInit");
     pcommonAttr = calloc(1,sizeof(commonAttr));
@@ -403,10 +457,11 @@ static void once(void)
     if(errVerbose) fprintf(stderr,"task priorities are not implemented\n");
 #endif /* _POSIX_THREAD_PRIORITY_SCHEDULING */
 
-    pthreadInfo = init_threadInfo("_main_",0,epicsThreadGetStackSize(epicsThreadStackSmall),0,0,0);
+    pthreadInfo = init_threadInfo("_main_",0,0,0,0);
     assert(pthreadInfo!=NULL);
     status = pthread_setspecific(getpthreadInfo,pthreadInfo);
     checkStatusOnceQuit(status,"pthread_setspecific","epicsThreadInit");
+    setTid(pthreadInfo, pthread_self());
     status = mutexLock(&listLock);
     checkStatusQuit(status,"pthread_mutex_lock","epicsThreadInit");
     ellAdd(&pthreadList,&pthreadInfo->node);
@@ -425,9 +480,7 @@ static void * start_routine(void *arg)
     int status;
     sigset_t blockAllSig;
 
-    // concurrently written from creator thread with same value
-    pthreadInfo->tid = pthread_self();
-    epicsAtomicWriteMemoryBarrier();
+    setTid(pthreadInfo, pthread_self());
 
     sigfillset(&blockAllSig);
     pthread_sigmask(SIG_SETMASK,&blockAllSig,NULL);
@@ -439,6 +492,7 @@ static void * start_routine(void *arg)
     pthreadInfo->isOnThreadList = 1;
     status = pthread_mutex_unlock(&listLock);
     checkStatusQuit(status,"pthread_mutex_unlock","start_routine");
+
     osdThreadHooksRun(pthreadInfo);
 
     (*pthreadInfo->createFunc)(pthreadInfo->createArg);
@@ -588,6 +642,8 @@ epicsThreadCreateOpt(const char * name,
 {
     unsigned int stackSize;
     epicsThreadOSD *pthreadInfo;
+    pthread_attr_t attr;
+    pthread_t new_tid;
     int status;
     sigset_t blockAllSig, oldSig;
 
@@ -605,14 +661,18 @@ epicsThreadCreateOpt(const char * name,
     sigfillset(&blockAllSig);
     pthread_sigmask(SIG_SETMASK, &blockAllSig, &oldSig);
 
-    pthreadInfo = init_threadInfo(name, opts->priority, stackSize, funptr,
+    pthreadInfo = init_threadInfo(name, opts->priority, funptr,
         parm, opts->joinable);
     if (pthreadInfo==0)
         return 0;
+    if (init_attr(&attr, stackSize, opts->joinable)) {
+        free_threadInfo(pthreadInfo);
+        return 0;
+    }
 
     pthreadInfo->isEpicsThread = 1;
     if (wantPrioScheduling) {
-        setSchedulingPolicy(pthreadInfo, SCHED_FIFO);
+        setSchedulingPolicy(pthreadInfo, &attr, SCHED_FIFO);
         pthreadInfo->isRealTimeScheduled = 1;
     }
 
@@ -628,14 +688,11 @@ epicsThreadCreateOpt(const char * name,
         epicsAtomicIncrIntT(&pthreadInfo->refcnt);
     }
 
+    status = pthread_create(&new_tid, &attr, start_routine, pthreadInfo);
+    pthread_attr_destroy(&attr);
 
-    pthread_t new_tid;
-    status = pthread_create(&new_tid, &pthreadInfo->attr,
-        start_routine, pthreadInfo);
-
-    // pthreadInfo->tid concurrently written with same value by new thread
-    pthreadInfo->tid = new_tid;
-    epicsAtomicWriteMemoryBarrier();
+    if(!status)
+        setTid(pthreadInfo, new_tid);
 
     free_threadInfo(pthreadInfo); // dispose of temp ref
     /* On success, pthreadInfo treat as invalid after this point.
@@ -652,10 +709,14 @@ epicsThreadCreateOpt(const char * name,
         assert(1==epicsAtomicGetIntT(&pthreadInfo->refcnt));
         free_threadInfo(pthreadInfo);
 
-        pthreadInfo = init_threadInfo(name, opts->priority, stackSize,
+        pthreadInfo = init_threadInfo(name, opts->priority,
             funptr, parm, opts->joinable);
         if (pthreadInfo==0)
             return 0;
+        if (init_attr(&attr, stackSize, opts->joinable)) {
+            free_threadInfo(pthreadInfo);
+            return 0;
+        }
 
         epicsAtomicIncrIntT(&pthreadInfo->refcnt); // temp ref
         if (pthreadInfo->joinable) {
@@ -663,12 +724,11 @@ epicsThreadCreateOpt(const char * name,
         }
 
         pthreadInfo->isEpicsThread = 1;
-        status = pthread_create(&new_tid, &pthreadInfo->attr,
-            start_routine, pthreadInfo);
+        status = pthread_create(&new_tid, &attr, start_routine, pthreadInfo);
+        pthread_attr_destroy(&attr);
 
-        // pthreadInfo->tid concurrently written with same value by new thread
-        pthreadInfo->tid = new_tid;
-        epicsAtomicWriteMemoryBarrier();
+        if(!status)
+            setTid(pthreadInfo, new_tid);
 
         free_threadInfo(pthreadInfo); // dispose of temp ref
     }
@@ -705,19 +765,21 @@ static epicsThreadOSD *createImplicit(void)
     sprintf(name, "non-EPICS_%ld", (long)tid);
     pthreadInfo = create_threadInfo(name);
     assert(pthreadInfo);
+    /* not on the thread list, only visible to this thread */
     pthreadInfo->tid = tid;
     pthreadInfo->osiPriority = 0;
     pthreadInfo->isOkToBlock = 1;
-    status = pthread_attr_init(&pthreadInfo->attr);
-    checkStatusOnce(status,"pthread_attr_init");
 
 #if defined(_POSIX_THREAD_PRIORITY_SCHEDULING) && _POSIX_THREAD_PRIORITY_SCHEDULING > 0
-    if(pthread_getschedparam(tid,&pthreadInfo->schedPolicy,&pthreadInfo->schedParam) == 0) {
+    {
+    struct sched_param schedParam;
+    if(pthread_getschedparam(tid,&pthreadInfo->schedPolicy,&schedParam) == 0) {
         if ( pcommonAttr->usePolicy && pthreadInfo->schedPolicy == pcommonAttr->schedPolicy ) {
             pthreadInfo->osiPriority =
-                 (pthreadInfo->schedParam.sched_priority - pcommonAttr->minPriority) * 100.0 /
+                 (schedParam.sched_priority - pcommonAttr->minPriority) * 100.0 /
                     (pcommonAttr->maxPriority - pcommonAttr->minPriority + 1);
         }
+    }
     }
 #endif /* _POSIX_THREAD_PRIORITY_SCHEDULING */
 
@@ -763,7 +825,7 @@ void epicsThreadMustJoin(epicsThreadId id)
     /* from this point, we are responsible to either detach or join (or leak memory) */
 
     if(self!=id) {
-        status = pthread_join(id->tid, NULL);
+        status = pthread_join(getTid(id), NULL);
         checkStatusOnce(status, "pthread_join");
         /* on error, continue and attempt to detach */
 
@@ -775,7 +837,7 @@ void epicsThreadMustJoin(epicsThreadId id)
     }
 
     if(status) {
-        status = pthread_detach(id->tid);
+        status = pthread_detach(getTid(id));
         checkStatusOnce(status, "pthread_detach");
     }
 
@@ -790,14 +852,14 @@ LIBCOM_API void epicsStdCall epicsThreadSuspendSelf(void)
     pthreadInfo = (epicsThreadOSD *)pthread_getspecific(getpthreadInfo);
     if(pthreadInfo==NULL)
         pthreadInfo = createImplicit();
-    pthreadInfo->isSuspended = 1;
+    storeRelaxed(&pthreadInfo->isSuspended, 1);
     epicsEventWait(pthreadInfo->suspendEvent);
 }
 
 LIBCOM_API void epicsStdCall epicsThreadResume(epicsThreadOSD *pthreadInfo)
 {
     assert(epicsThreadOnceCalled);
-    pthreadInfo->isSuspended = 0;
+    storeRelaxed(&pthreadInfo->isSuspended, 0);
     epicsEventSignal(pthreadInfo->suspendEvent);
 }
 
@@ -824,7 +886,7 @@ LIBCOM_API void epicsStdCall epicsThreadExitMain(void)
 LIBCOM_API unsigned int epicsStdCall epicsThreadGetPriority(epicsThreadId pthreadInfo)
 {
     assert(epicsThreadOnceCalled);
-    return(pthreadInfo->osiPriority);
+    return loadRelaxed(&pthreadInfo->osiPriority);
 }
 
 LIBCOM_API unsigned int epicsStdCall epicsThreadGetPrioritySelf(void)
@@ -835,9 +897,7 @@ LIBCOM_API unsigned int epicsStdCall epicsThreadGetPrioritySelf(void)
 
 LIBCOM_API void epicsStdCall epicsThreadSetPriority(epicsThreadId pthreadInfo,unsigned int priority)
 {
-#if defined(_POSIX_THREAD_PRIORITY_SCHEDULING) && _POSIX_THREAD_PRIORITY_SCHEDULING > 0
     int status;
-#endif /* _POSIX_THREAD_PRIORITY_SCHEDULING */
 
     assert(epicsThreadOnceCalled);
     assert(pthreadInfo);
@@ -848,19 +908,27 @@ LIBCOM_API void epicsStdCall epicsThreadSetPriority(epicsThreadId pthreadInfo,un
         fprintf(stderr,"epicsThreadSetPriority called by non epics thread\n");
         return;
     }
-    pthreadInfo->osiPriority = priority;
-    if(!pthreadInfo->isRealTimeScheduled) return;
+    /* prioLock keeps the stored and the applied priority consistent
+     * when several threads set the priority of the same thread.
+     * The store must still be atomic, as readers don't take the lock.
+     */
+    status = mutexLock(&prioLock);
+    checkStatusQuit(status,"pthread_mutex_lock","epicsThreadSetPriority");
+    storeRelaxed(&pthreadInfo->osiPriority, priority);
 
 #if defined (_POSIX_THREAD_PRIORITY_SCHEDULING) && _POSIX_THREAD_PRIORITY_SCHEDULING > 0
-    if(!pcommonAttr->usePolicy) return;
-    pthreadInfo->schedParam.sched_priority = epicsThreadGetPosixPriority(pthreadInfo);
-    status = pthread_attr_setschedparam(
-        &pthreadInfo->attr,&pthreadInfo->schedParam);
-    if(errVerbose) checkStatus(status,"pthread_attr_setschedparam");
-    status = pthread_setschedparam(
-        pthreadInfo->tid, pthreadInfo->schedPolicy, &pthreadInfo->schedParam);
-    if(errVerbose) checkStatus(status,"pthread_setschedparam");
+    if(pthreadInfo->isRealTimeScheduled && pcommonAttr->usePolicy) {
+        struct sched_param schedParam;
+
+        memset(&schedParam, 0, sizeof(schedParam));
+        schedParam.sched_priority = posixPriority(priority);
+        status = pthread_setschedparam(
+            getTid(pthreadInfo), pthreadInfo->schedPolicy, &schedParam);
+        if(errVerbose) checkStatus(status,"pthread_setschedparam");
+    }
 #endif /* _POSIX_THREAD_PRIORITY_SCHEDULING */
+    status = pthread_mutex_unlock(&prioLock);
+    checkStatusQuit(status,"pthread_mutex_unlock","epicsThreadSetPriority");
 }
 
 LIBCOM_API epicsThreadBooleanStatus epicsStdCall epicsThreadHighestPriorityLevelBelow(
@@ -904,13 +972,13 @@ LIBCOM_API int epicsStdCall epicsThreadIsEqual(epicsThreadId p1, epicsThreadId p
     assert(epicsThreadOnceCalled);
     assert(p1);
     assert(p2);
-    return(pthread_equal(p1->tid,p2->tid));
+    return(pthread_equal(getTid(p1),getTid(p2)));
 }
 
 LIBCOM_API int epicsStdCall epicsThreadIsSuspended(epicsThreadId pthreadInfo) {
     assert(epicsThreadOnceCalled);
     assert(pthreadInfo);
-    return(pthreadInfo->isSuspended ? 1 : 0);
+    return loadRelaxed(&pthreadInfo->isSuspended) ? 1 : 0;
 }
 
 LIBCOM_API void epicsStdCall epicsThreadSleep(double seconds)
@@ -946,7 +1014,7 @@ LIBCOM_API epicsThreadId epicsStdCall epicsThreadGetIdSelf(void) {
 
 LIBCOM_API pthread_t epicsThreadGetPosixThreadId ( epicsThreadId threadId )
 {
-    return threadId->tid;
+    return getTid(threadId);
 }
 
 LIBCOM_API epicsThreadId epicsStdCall epicsThreadGetId(const char *name) {
@@ -1049,7 +1117,7 @@ LIBCOM_API void epicsStdCall epicsThreadShow(epicsThreadId showThread, unsigned 
     pthreadInfo=(epicsThreadOSD *)ellFirst(&pthreadList);
     while(pthreadInfo) {
         if (((epicsThreadId)pthreadInfo == showThread)
-         || ((epicsThreadId)pthreadInfo->tid == showThread)) {
+         || ((epicsThreadId)getTid(pthreadInfo) == showThread)) {
             found = 1;
             epicsThreadShowInfo(pthreadInfo,level);
         }

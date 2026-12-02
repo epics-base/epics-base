@@ -38,6 +38,7 @@ int epicsStdioTest(void);
 int epicsStdlibTest(void);
 int epicsStringTest(void);
 int epicsThreadHooksTest(void);
+int epicsThreadPublishTest(void);
 int epicsThreadOnceTest(void);
 int epicsThreadPoolTest(void);
 int epicsThreadPriorityTest(void);
@@ -98,6 +99,7 @@ void epicsRunLibComTests(void)
     runTest(epicsStdlibTest);
     runTest(epicsStringTest);
     runTest(epicsThreadHooksTest);
+    runTest(epicsThreadPublishTest);
     runTest(epicsThreadOnceTest);
     runTest(epicsThreadPoolTest);
     runTest(epicsThreadPriorityTest);

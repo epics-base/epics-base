@@ -154,11 +154,13 @@ int asInit(void)
     return(asInitCommon());
 }
 
-int asShutdown(void) {
+int asShutdown(void)
+{
     volatile ASBASE *pbase = pasbase;
     pasbase = NULL;
+    asActive = FALSE;
     firstTime = TRUE;
-    if(pbase)
+    if (pbase)
         asFreeAll((ASBASE*)pbase);
     return 0;
 }

@@ -166,6 +166,74 @@ applyNetConfig(const struct boot_net_config *cfg,
     return 0;
 }
 
+
+#if defined(EPICS_RTEMS_VXWORKS_BOOTROM) && !defined(RTEMS_LEGACY_STACK)
+#include "vxWorksBootline.h"
+extern char *rtems_bsdnet_bootp_server_name;
+extern char *rtems_bsdnet_bootp_boot_file_name;
+
+/* Read the boot line from the MVME5100 indirect NVRAM registers. */
+static int readVxWorksBootline(char *buffer, size_t capacity)
+{
+    volatile unsigned char *lo = (volatile unsigned char *)NVRAM_INDIRECT_ADDR_LO;
+    volatile unsigned char *hi = (volatile unsigned char *)NVRAM_INDIRECT_ADDR_HI;
+    volatile unsigned char *data = (volatile unsigned char *)NVRAM_INDIRECT_DATA;
+    size_t a, i, length = capacity - 1;
+    for (a=0; a<length; ++a) {
+        *lo = a & 0xff;
+        *hi = (a >> 8) & 0xff;
+        buffer[a] = *data;
+    }
+    buffer[length] = '\0';
+    for (i=0; i+4<length; ++i) {
+        if (!memcmp(buffer+i, "fei(", 4)) {
+            size_t end = i;
+            while (end < length && buffer[end] >= 0x20 && buffer[end] < 0x7f) ++end;
+            buffer[end] = '\0';
+            memmove(buffer, buffer+i, end-i+1);
+            return end-i > 10 ? 0 : -1;
+        }
+    }
+    return -1;
+}
+
+/* Retain the boot line in process memory for IOC support such as Alive. */
+char *env_vxBootline;
+
+static int configureVxWorksBootline(char *ntp_server_ip, size_t ntp_server_ip_size)
+{
+    static char line[0x1001];
+    static struct vxboot_config boot;
+    struct boot_net_config cfg = {0};
+    if (readVxWorksBootline(line, sizeof(line)) || vxboot_parse(line, &boot)) {
+        printf("vxWorks BOOTROM: no usable bootline; allowing DHCP fallback\n");
+        return -1;
+    }
+    env_vxBootline = line;
+    rtems_bsdnet_bootp_server_name = boot.server[0] ? boot.server : NULL;
+    rtems_bsdnet_bootp_boot_file_name = boot.bootfile[0] ? boot.bootfile : NULL;
+    if (boot.server[0] && boot.export_path[0] && boot.script[0]) {
+        env_nfsServer = boot.server;
+        env_nfsPath = boot.export_path;
+        env_nfsMountPoint = epicsStrDup(boot.export_path);
+        rtems_bsdnet_bootp_cmdline = boot.script;
+    }
+    printf("vxWorks BOOTROM: IP=%s mask=%s gateway=%s server=%s script=%s\n",
+           boot.address, boot.mask, boot.gateway, boot.server, boot.script);
+    if (!vxboot_static_valid(&boot)) {
+        printf("vxWorks BOOTROM: no valid static IPv4 configuration; allowing DHCP fallback\n");
+        return -1;
+    }
+    cfg.ip_address = boot.address;
+    cfg.netmask = boot.mask;
+    cfg.gateway = boot.gateway[0] ? boot.gateway : NULL;
+    cfg.server = cfg.ntp_server = boot.server[0] ? boot.server : NULL;
+    cfg.hostname = boot.hostname[0] ? boot.hostname : NULL;
+    cfg.bootp_boot_file = boot.bootfile;
+    return applyNetConfig(&cfg, ntp_server_ip, ntp_server_ip_size);
+}
+#endif
+
 #endif /* HAVE_MOTLOAD || HAVE_PPCBUG || __mcf528x__ */
 
 #if defined(HAVE_MOTLOAD)
@@ -368,6 +436,9 @@ static char *addr(char *cbuf, uint32_t addr)
 int
 setBootConfigFromNVRAM(char *ntp_server_ip, size_t ntp_server_ip_size)
 {
+#if defined(EPICS_RTEMS_VXWORKS_BOOTROM) && !defined(RTEMS_LEGACY_STACK)
+    return configureVxWorksBootline(ntp_server_ip, ntp_server_ip_size);
+#endif
     static struct ppcbug_nvram nvram;
     static char ip_address[INET_ADDRSTRLEN];
     static char ip_netmask[INET_ADDRSTRLEN];

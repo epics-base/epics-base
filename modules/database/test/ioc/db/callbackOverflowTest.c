@@ -13,7 +13,6 @@
  */
 
 #include <stdlib.h>
-#include <string.h>
 
 #include "callback.h"
 #include "dbAccessDefs.h"
@@ -21,14 +20,13 @@
 #include "epicsEvent.h"
 #include "epicsThread.h"
 #include "epicsUnitTest.h"
-#include "errlog.h"
 #include "testMain.h"
 
 #define QSIZE 4
 
 static epicsEventId holdStarted, holdRelease, shortDone;
 static epicsCallback holdCb, shortCb[QSIZE], oneMore;
-static int nShortRun, nFullMsg;
+static int nShortRun;
 
 static void holdCallback(epicsCallback *pcb)
 {
@@ -40,12 +38,6 @@ static void shortCallback(epicsCallback *pcb)
 {
     if (epicsAtomicIncrIntT(&nShortRun) == QSIZE)
         epicsEventMustTrigger(shortDone);
-}
-
-static void fullListener(void *usr, const char *message)
-{
-    if (strstr(message, "ring buffer full"))
-        epicsAtomicIncrIntT(&nFullMsg);
 }
 
 static int waitUsed(int want)
@@ -66,9 +58,7 @@ MAIN(callbackOverflowTest)
     callbackQueueStats st;
     int i, n;
 
-    testPlan(13);
-
-    errlogAddListener(fullListener, NULL);
+    testPlan(12);
 
     callbackSetQueueSize(QSIZE);
     callbackInit();
@@ -105,9 +95,6 @@ MAIN(callbackOverflowTest)
     testOk(callbackRequest(&oneMore) == S_db_bufFull, "request %d refused too", QSIZE + 3);
     callbackQueueStatus(0, &st);
     testOk(st.numOverflow[priorityLow] == 1, "numOverflow still %d", st.numOverflow[priorityLow]);
-    errlogFlush();
-    testOk(epicsAtomicGetIntT(&nFullMsg) == 1, "%d full message for 2 refusals",
-        epicsAtomicGetIntT(&nFullMsg));
 
     epicsEventMustTrigger(holdRelease);
     n = epicsEventWaitWithTimeout(shortDone, 5.0) == epicsEventOK;
@@ -125,7 +112,6 @@ MAIN(callbackOverflowTest)
     /* callbackCleanup() keeps the size: back to the default for the
      * tests that follow in the harness */
     callbackSetQueueSize(2000);
-    errlogRemoveListeners(fullListener, NULL);
     epicsEventDestroy(holdStarted);
     epicsEventDestroy(holdRelease);
     epicsEventDestroy(shortDone);

@@ -5,11 +5,11 @@
 \*************************************************************************/
 
 /* A queue of QSIZE entries with its one worker held inside a callback
- * accepts QSIZE-1 more requests and refuses the next with S_db_bufFull.
- * The first refusal is counted in numOverflow and reported, the ones
- * after it are not until the worker returns entries. callbackQueueStatus() counts entries in
- * use, so numUsed reaches QSIZE and returns to 0 once the worker has
- * run everything and gone idle.
+ * accepts QSIZE more requests, the last one in the entry of the held
+ * callback, and refuses the next with S_db_bufFull. The first refusal
+ * is counted in numOverflow and reported, the ones after it are not
+ * until the worker returns entries. numUsed reaches QSIZE and returns
+ * to 0 once the worker has run everything and gone idle.
  */
 
 #include <stdlib.h>
@@ -27,7 +27,7 @@
 #define QSIZE 4
 
 static epicsEventId holdStarted, holdRelease, shortDone;
-static epicsCallback holdCb, shortCb[QSIZE - 1], oneMore;
+static epicsCallback holdCb, shortCb[QSIZE], oneMore;
 static int nShortRun, nFullMsg;
 
 static void holdCallback(epicsCallback *pcb)
@@ -38,7 +38,7 @@ static void holdCallback(epicsCallback *pcb)
 
 static void shortCallback(epicsCallback *pcb)
 {
-    if (epicsAtomicIncrIntT(&nShortRun) == QSIZE - 1)
+    if (epicsAtomicIncrIntT(&nShortRun) == QSIZE)
         epicsEventMustTrigger(shortDone);
 }
 
@@ -78,7 +78,7 @@ MAIN(callbackOverflowTest)
     shortDone = epicsEventMustCreate(epicsEventEmpty);
     callbackSetCallback(holdCallback, &holdCb);
     callbackSetPriority(priorityLow, &holdCb);
-    for (i = 0; i < QSIZE - 1; i++) {
+    for (i = 0; i < QSIZE; i++) {
         callbackSetCallback(shortCallback, &shortCb[i]);
         callbackSetPriority(priorityLow, &shortCb[i]);
     }
@@ -89,10 +89,10 @@ MAIN(callbackOverflowTest)
     epicsEventMustWait(holdStarted);
 
     n = 0;
-    for (i = 0; i < QSIZE - 1; i++)
+    for (i = 0; i < QSIZE; i++)
         if (callbackRequest(&shortCb[i]) == 0) n++;
-    testOk(n == QSIZE - 1, "%d of %d requests behind the held worker accepted", n, QSIZE - 1);
-    testOk(callbackRequest(&oneMore) == S_db_bufFull, "request %d refused with S_db_bufFull", QSIZE + 1);
+    testOk(n == QSIZE, "%d of %d requests behind the held worker accepted", n, QSIZE);
+    testOk(callbackRequest(&oneMore) == S_db_bufFull, "request %d refused with S_db_bufFull", QSIZE + 2);
 
     callbackQueueStatus(0, &st);
     testOk(st.size == QSIZE, "size %d", st.size);
@@ -102,7 +102,7 @@ MAIN(callbackOverflowTest)
     testOk(st.numUsed[priorityMedium] == 0 && st.numUsed[priorityHigh] == 0,
         "other priorities unused");
 
-    testOk(callbackRequest(&oneMore) == S_db_bufFull, "request %d refused too", QSIZE + 2);
+    testOk(callbackRequest(&oneMore) == S_db_bufFull, "request %d refused too", QSIZE + 3);
     callbackQueueStatus(0, &st);
     testOk(st.numOverflow[priorityLow] == 1, "numOverflow still %d", st.numOverflow[priorityLow]);
     errlogFlush();

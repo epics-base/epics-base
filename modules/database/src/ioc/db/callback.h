@@ -76,9 +76,10 @@ typedef void    (*CALLBACKFUNC)(struct callbackPvt*);
 typedef struct callbackQueueStats {
     /** Maxiumum depth of queues */
     int size;
-    /** Entries in use on each queue: queued, running, or already run
+    /** Entries in use on each queue: waiting, or handed to a callback
      * and not yet returned by the worker, which returns them in
-     * batches. The queue is full when all size entries are in use. */
+     * batches. A request that finds none free takes those back, so
+     * the queue is full when size requests are waiting. */
     int numUsed[NUM_CALLBACK_PRIORITIES];
     /** Maximum numUsed seen so far (from init or reset)  */
     int maxUsed[NUM_CALLBACK_PRIORITIES];

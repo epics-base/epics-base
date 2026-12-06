@@ -161,6 +161,10 @@ typedef CB_ALIGN_PRE struct cbWorker {
     size_t claimedAt;           /* atomic: when (us) the claim was made,
                                  * 0 if made in interrupt context and not
                                  * yet seen by a thread */
+    EpicsAtomicPtrT done;       /* cbNode*: nodes handed to callbacks, not
+                                 * yet back in the pool; the worker adds
+                                 * one and takes all, a requester that
+                                 * finds the pool empty takes all */
     epicsThreadId tid;
     unsigned idx;
 } CB_ALIGN_POST cbWorker;
@@ -389,6 +393,30 @@ static void nodesRan(cbQueueSet *mySet, cbNode *first, cbNode *last, int n)
         epicsAtomicSetIntT(&mySet->queueOverflow, 0);
 }
 
+/* the pool is empty: take the nodes a worker has not returned yet,
+ * keep one and return the rest. A worker inside a callback that blocks
+ * would otherwise hold them. */
+static cbNode *nodeReclaim(cbQueueSet *mySet)
+{
+    int j;
+
+    for (j = 0; j < mySet->threadsConfigured; j++) {
+        cbWorker *w = &mySet->workers[j];
+        cbNode *first = CB_GET_PTR(&w->done), *last;
+        int n = 1;
+
+        if (!first ||
+            epicsAtomicCmpAndSwapPtrT(&w->done, first, NULL) != first)
+            continue;
+        for (last = first; last->next; last = last->next) n++;
+        epicsAtomicAddIntT(&mySet->nQueued, -n);
+        if (n > 1)
+            nodeFreeChain(mySet, first->next, last);
+        return first;
+    }
+    return NULL;
+}
+
 /* ready stack: the same tagged LIFO; a take is one node from the
  * head, a push is a chain */
 static void readyPush(cbQueueSet *mySet, cbNode *first, cbNode *last, size_t *ph)
@@ -585,7 +613,8 @@ static void callbackTask(void *arg)
     size_t mybit = (size_t)1 << (me->idx & 0xff);
     size_t epoch = 0;
     size_t ready = CB_IDX_NONE(mySet);  /* the stack head as last seen */
-    cbNode *done = NULL, *doneLast = NULL;  /* ran, not yet returned to the pool */
+    /* me->done as we left it: a requester has taken it if it differs */
+    cbNode *done = NULL, *doneLast = NULL;
     int ran = 0;
 
     taskwdInsert(0, NULL, NULL);
@@ -607,22 +636,32 @@ static void callbackTask(void *arg)
             if (CB_GET_SIZE(&mySet->sleepers) &&
                 (more || !readyEmpty(mySet) || CB_GET_PTR(&mySet->inbox)))
                 pokeSleeper(mySet);
+            /* the node before the callback, which may block */
+            nd->next = done;
+            if (epicsAtomicCmpAndSwapPtrT(&me->done, done, nd) != done) {
+                nd->next = NULL;
+                epicsAtomicSetPtrT(&me->done, nd);
+                done = NULL;
+                ran = 0;
+            }
+            if (!done) doneLast = nd;
+            done = nd;
+            ran++;
             (*cb->callback)(cb);
             CB_SET_INT_RELEASE(&me->busy, 0);
-            nd->next = done;
-            done = nd;
-            if (!doneLast) doneLast = nd;
-            if (++ran == CB_FREE_EVERY) {
-                nodesRan(mySet, done, doneLast, ran);
-                done = doneLast = NULL;
+            if (ran >= CB_FREE_EVERY) {
+                if (epicsAtomicCmpAndSwapPtrT(&me->done, done, NULL) == done)
+                    nodesRan(mySet, done, doneLast, ran);
+                done = NULL;
                 ran = 0;
             }
         }
         if (more) continue;
         CB_SET_INT_RELEASE(&me->busy, 0);
-        if (ran) {
-            nodesRan(mySet, done, doneLast, ran);
-            done = doneLast = NULL;
+        if (done) {
+            if (epicsAtomicCmpAndSwapPtrT(&me->done, done, NULL) == done)
+                nodesRan(mySet, done, doneLast, ran);
+            done = NULL;
             ran = 0;
         }
         /* only off an empty queue: callbackStop() runs what is queued */
@@ -654,9 +693,6 @@ static void callbackTask(void *arg)
             ready = CB_IDX_NONE(mySet);
         }
     }
-    if (ran)
-        nodesRan(mySet, done, doneLast, ran);
-
     if(!epicsAtomicDecrIntT(&mySet->threadsRunning))
         epicsEventSignal(startStopEvent);
     taskwdRemove(0);
@@ -815,6 +851,7 @@ int callbackRequest(epicsCallback *pcallback)
     }
 
     node = nodeAlloc(mySet);
+    if (!node) node = nodeReclaim(mySet);
     if (!node) {
         if (epicsAtomicCmpAndSwapIntT(&mySet->queueOverflow, 0, 1) == 0) {
             epicsInterruptContextMessage(fullMessage[priority]);

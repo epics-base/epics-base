@@ -146,7 +146,7 @@ typedef struct cbNode {
  * so the tag wraps only after 2^tagBits pops during one stalled CAS.
  * CB_NEXT_HEAD is head h with the tag incremented and index i: setting
  * the index bits and adding 1 carries into the tag. */
-#define CB_TAG_MIN_BITS 8
+#define CB_TAG_MIN_BITS 16
 #define CB_MAX_QUEUE  (((size_t)1 << (8 * sizeof(size_t) - CB_TAG_MIN_BITS)) - 1)
 #define CB_IDX_NONE(q)        ((q)->idxMask)
 #define CB_IDX(q, h)          ((h) & (q)->idxMask)

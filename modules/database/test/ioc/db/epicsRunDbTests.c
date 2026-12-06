@@ -22,6 +22,7 @@ int callbackTest(void);
 int callbackParallelTest(void);
 int callbackBlockedTest(void);
 int callbackOverflowTest(void);
+int callbackStopTest(void);
 int callbackStressTest(void);
 int dbStateTest(void);
 int dbServerTest(void);
@@ -49,6 +50,7 @@ void epicsRunDbTests(void)
     runTest(callbackParallelTest);
     runTest(callbackBlockedTest);
     runTest(callbackOverflowTest);
+    runTest(callbackStopTest);
     runTest(callbackStressTest);
     runTest(dbStateTest);
     runTest(dbServerTest);

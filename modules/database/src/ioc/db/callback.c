@@ -581,7 +581,7 @@ static void callbackTask(void *arg)
     taskwdInsert(0, NULL, NULL);
     epicsEventSignal(startStopEvent);
 
-    while(!CB_GET_INT(&mySet->shutdown)) {
+    for (;;) {
         cbNode *nd;
         int more;
 
@@ -617,6 +617,8 @@ static void callbackTask(void *arg)
             epicsAtomicAddIntT(&mySet->nQueued, -ran);
             ran = 0;
         }
+        /* only off an empty queue: callbackStop() runs what is queued */
+        if (!nd && CB_GET_INT(&mySet->shutdown)) break;
 
         /* announce sleep with a fresh epoch (state, hint bit, count),
          * then look at the inbox and the stack: a request pushed
@@ -661,10 +663,13 @@ void callbackStop(void)
     if (epicsAtomicCmpAndSwapIntT(&cbState, cbRun, cbStop)!=cbRun) return;
 
     for (i = 0; i < NUM_CALLBACK_PRIORITIES; i++) {
+        epicsAtomicSetIntT(&callbackQueue[i].shutdown, 1);
+    }
+
+    for (i = 0; i < NUM_CALLBACK_PRIORITIES; i++) {
         cbQueueSet *mySet = &callbackQueue[i];
         int j;
 
-        epicsAtomicSetIntT(&mySet->shutdown, 1);
         while (epicsAtomicGetIntT(&mySet->threadsRunning)) {
             for(j=0; j<mySet->threadsConfigured; j++)
                 epicsEventSignal(mySet->workers[j].wake);

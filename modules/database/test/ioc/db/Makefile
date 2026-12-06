@@ -110,6 +110,11 @@ callbackOverflowTest_SRCS += callbackOverflowTest.c
 testHarness_SRCS += callbackOverflowTest.c
 TESTS += callbackOverflowTest
 
+TESTPROD_HOST += callbackStopTest
+callbackStopTest_SRCS += callbackStopTest.c
+testHarness_SRCS += callbackStopTest.c
+TESTS += callbackStopTest
+
 TESTPROD_HOST += callbackStressTest
 callbackStressTest_SRCS += callbackStressTest.c
 testHarness_SRCS += callbackStressTest.c

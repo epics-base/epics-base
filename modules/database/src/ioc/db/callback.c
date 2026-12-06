@@ -189,6 +189,7 @@ typedef CB_ALIGN_PRE struct cbQueueSet {
     cbNode *pool;
     size_t idxMask;         /* index bits of a packed head, all ones */
     int shutdown; // use atomic
+    int queueOverflow;      /* atomic: full was reported, no node returned since */
     int threadsConfigured;
     int threadsRunning;
     cbWorker *workers;
@@ -377,6 +378,15 @@ static void nodeFreeChain(cbQueueSet *mySet, cbNode *first, cbNode *last)
                 CB_NEXT_HEAD(mySet, h, first - mySet->pool)) == h)
             return;
     }
+}
+
+/* a worker returns the n nodes it has run, which re-arms the full message */
+static void nodesRan(cbQueueSet *mySet, cbNode *first, cbNode *last, int n)
+{
+    nodeFreeChain(mySet, first, last);
+    epicsAtomicAddIntT(&mySet->nQueued, -n);
+    if (CB_GET_INT(&mySet->queueOverflow))
+        epicsAtomicSetIntT(&mySet->queueOverflow, 0);
 }
 
 /* ready stack: the same tagged LIFO; a take is one node from the
@@ -603,18 +613,16 @@ static void callbackTask(void *arg)
             done = nd;
             if (!doneLast) doneLast = nd;
             if (++ran == CB_FREE_EVERY) {
-                nodeFreeChain(mySet, done, doneLast);
+                nodesRan(mySet, done, doneLast, ran);
                 done = doneLast = NULL;
-                epicsAtomicAddIntT(&mySet->nQueued, -ran);
                 ran = 0;
             }
         }
         if (more) continue;
         CB_SET_INT_RELEASE(&me->busy, 0);
         if (ran) {
-            nodeFreeChain(mySet, done, doneLast);
+            nodesRan(mySet, done, doneLast, ran);
             done = doneLast = NULL;
-            epicsAtomicAddIntT(&mySet->nQueued, -ran);
             ran = 0;
         }
         /* only off an empty queue: callbackStop() runs what is queued */
@@ -646,10 +654,8 @@ static void callbackTask(void *arg)
             ready = CB_IDX_NONE(mySet);
         }
     }
-    if (ran) {
-        nodeFreeChain(mySet, done, doneLast);
-        epicsAtomicAddIntT(&mySet->nQueued, -ran);
-    }
+    if (ran)
+        nodesRan(mySet, done, doneLast, ran);
 
     if(!epicsAtomicDecrIntT(&mySet->threadsRunning))
         epicsEventSignal(startStopEvent);
@@ -810,8 +816,10 @@ int callbackRequest(epicsCallback *pcallback)
 
     node = nodeAlloc(mySet);
     if (!node) {
-        epicsInterruptContextMessage(fullMessage[priority]);
-        epicsAtomicIncrIntT(&mySet->queueOverflows);
+        if (epicsAtomicCmpAndSwapIntT(&mySet->queueOverflow, 0, 1) == 0) {
+            epicsInterruptContextMessage(fullMessage[priority]);
+            epicsAtomicIncrIntT(&mySet->queueOverflows);
+        }
         return S_db_bufFull;
     }
     node->cb = pcallback;

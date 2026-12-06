@@ -384,11 +384,13 @@ static void nodeFreeChain(cbQueueSet *mySet, cbNode *first, cbNode *last)
     }
 }
 
-/* a worker returns the n nodes it has run, which re-arms the full message */
+/* a worker returns the n nodes it has run, which re-arms the full
+ * message. Counted out first: a requester that takes one of them
+ * counts it in again. */
 static void nodesRan(cbQueueSet *mySet, cbNode *first, cbNode *last, int n)
 {
-    nodeFreeChain(mySet, first, last);
     epicsAtomicAddIntT(&mySet->nQueued, -n);
+    nodeFreeChain(mySet, first, last);
     if (CB_GET_INT(&mySet->queueOverflow))
         epicsAtomicSetIntT(&mySet->queueOverflow, 0);
 }

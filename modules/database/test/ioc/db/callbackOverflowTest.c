@@ -122,6 +122,9 @@ MAIN(callbackOverflowTest)
 
     callbackStop();
     callbackCleanup();
+    /* callbackCleanup() keeps the size: back to the default for the
+     * tests that follow in the harness */
+    callbackSetQueueSize(2000);
     errlogRemoveListeners(fullListener, NULL);
     epicsEventDestroy(holdStarted);
     epicsEventDestroy(holdRelease);

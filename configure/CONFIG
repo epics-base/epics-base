@@ -115,6 +115,21 @@ ifneq ($(CONFIG),$(TOP)/configure)
   endif
 endif
 
+ifneq ($(BASE_TOP), YES)
+  # This is applied when downstream modules include this file in their CONFIG file (and not when epics-base itself is being built).
+  # INSTALL_CFG is set in epics-base/configure/CONFIG_FILE_TYPE as $(INSTALL_LOCATION)/cfg.
+  # But INSTALL_LOCATION may have been set in epics-base/configure/CONFIG_SITE and is then incorrect for downstream module use.
+  ifeq ($(filter INSTALL_LOCATION=%,$(MAKEOVERRIDES)),)
+    ifeq ($(wildcard $(TOP)/../../configure/CONFIG_BASE_VERSION),)
+      # Override the Base definition:
+      INSTALL_LOCATION=$(TOP)
+    endif
+    # Load any definition that has been set by downstream module files.
+    include $(TOP)/configure/CONFIG_SITE
+    -include $(TOP)/configure/os/CONFIG_SITE.$(EPICS_HOST_ARCH).Common
+  endif
+endif
+
 # Include $(INSTALL_CFG)/CONFIG* definitions
 #
 TOP_CFG_CONFIGS = $(wildcard $(INSTALL_CFG)/CONFIG*)

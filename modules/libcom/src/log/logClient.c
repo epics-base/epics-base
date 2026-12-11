@@ -36,6 +36,33 @@
 
 #include "logClient.h"
 
+/* Serialize attachment changes made by log clients on Win32. */
+static epicsThreadOnceId logClientSocketOnce = EPICS_THREAD_ONCE_INIT;
+static epicsMutexId logClientSocketMutex;
+
+static void logClientSocketInit ( void *unused )
+{
+    (void) unused;
+    logClientSocketMutex = epicsMutexMustCreate ();
+}
+
+static int logClientSocketAttach ( void )
+{
+    int status;
+    epicsThreadOnce ( &logClientSocketOnce, logClientSocketInit, NULL );
+    epicsMutexMustLock ( logClientSocketMutex );
+    status = osiSockAttach ();
+    epicsMutexUnlock ( logClientSocketMutex );
+    return status;
+}
+
+static void logClientSocketRelease ( void )
+{
+    epicsMutexMustLock ( logClientSocketMutex );
+    osiSockRelease ();
+    epicsMutexUnlock ( logClientSocketMutex );
+}
+
 int logClientDebug = 0;
 epicsExportAddress (int, logClientDebug);
 
@@ -157,6 +184,7 @@ static void logClientDestroy (logClientId id)
     }
 
     logClientClose ( pClient );
+    logClientSocketRelease ();
 
     epicsMutexDestroy ( pClient->mutex );
     epicsEventDestroy ( pClient->stateChangeNotify );
@@ -462,16 +490,19 @@ logClientId epicsStdCall logClientCreate (
         return NULL;
     }
 
+    if ( ! logClientSocketAttach () ) {
+        free ( pClient );
+        return NULL;
+    }
+
     pClient->addr.sin_family = AF_INET;
     pClient->addr.sin_addr = server_addr;
     pClient->addr.sin_port = htons(server_port);
     ipAddrToDottedIP (&pClient->addr, pClient->name, sizeof(pClient->name));
 
     pClient->mutex = epicsMutexCreate ();
-    if ( ! pClient->mutex ) {
-        free ( pClient );
-        return NULL;
-    }
+    if ( ! pClient->mutex )
+        goto releaseSocket;
 
     pClient->sock = INVALID_SOCKET;
     pClient->connected = 0u;
@@ -479,37 +510,39 @@ logClientId epicsStdCall logClientCreate (
     pClient->shutdown = 0;
     pClient->shutdownConfirm = 0;
 
-    epicsAtExit (logClientDestroy, pClient);
-
     pClient->stateChangeNotify = epicsEventCreate (epicsEventEmpty);
-    if ( ! pClient->stateChangeNotify ) {
-        epicsMutexDestroy ( pClient->mutex );
-        free ( pClient );
-        return NULL;
-    }
+    if ( ! pClient->stateChangeNotify )
+        goto destroyMutex;
 
     pClient->shutdownNotify = epicsEventCreate (epicsEventEmpty);
-    if ( ! pClient->shutdownNotify ) {
-        epicsMutexDestroy ( pClient->mutex );
-        epicsEventDestroy ( pClient->stateChangeNotify );
-        free ( pClient );
-        return NULL;
-    }
+    if ( ! pClient->shutdownNotify )
+        goto destroyStateChangeNotify;
 
     pClient->restartThreadId = epicsThreadCreate (
         "logRestart", epicsThreadPriorityLow,
         epicsThreadGetStackSize(epicsThreadStackSmall),
         logClientRestart, pClient );
     if ( pClient->restartThreadId == NULL ) {
-        epicsMutexDestroy ( pClient->mutex );
-        epicsEventDestroy ( pClient->stateChangeNotify );
-        epicsEventDestroy ( pClient->shutdownNotify );
-        free (pClient);
         fprintf(stderr, "log client: unable to start reconnection thread\n");
-        return NULL;
+        goto destroyShutdownNotify;
     }
 
+    if ( epicsAtExit ( logClientDestroy, pClient ) ) {
+        logClientDestroy ( pClient );
+        return NULL;
+    }
     return pClient;
+
+destroyShutdownNotify:
+    epicsEventDestroy ( pClient->shutdownNotify );
+destroyStateChangeNotify:
+    epicsEventDestroy ( pClient->stateChangeNotify );
+destroyMutex:
+    epicsMutexDestroy ( pClient->mutex );
+releaseSocket:
+    logClientSocketRelease ();
+    free ( pClient );
+    return NULL;
 }
 
 /*

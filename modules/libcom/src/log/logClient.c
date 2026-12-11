@@ -36,33 +36,6 @@
 
 #include "logClient.h"
 
-/* Serialize attachment changes made by log clients on Win32. */
-static epicsThreadOnceId logClientSocketOnce = EPICS_THREAD_ONCE_INIT;
-static epicsMutexId logClientSocketMutex;
-
-static void logClientSocketInit ( void *unused )
-{
-    (void) unused;
-    logClientSocketMutex = epicsMutexMustCreate ();
-}
-
-static int logClientSocketAttach ( void )
-{
-    int status;
-    epicsThreadOnce ( &logClientSocketOnce, logClientSocketInit, NULL );
-    epicsMutexMustLock ( logClientSocketMutex );
-    status = osiSockAttach ();
-    epicsMutexUnlock ( logClientSocketMutex );
-    return status;
-}
-
-static void logClientSocketRelease ( void )
-{
-    epicsMutexMustLock ( logClientSocketMutex );
-    osiSockRelease ();
-    epicsMutexUnlock ( logClientSocketMutex );
-}
-
 int logClientDebug = 0;
 epicsExportAddress (int, logClientDebug);
 
@@ -184,7 +157,7 @@ static void logClientDestroy (logClientId id)
     }
 
     logClientClose ( pClient );
-    logClientSocketRelease ();
+    osiSockRelease ();
 
     epicsMutexDestroy ( pClient->mutex );
     epicsEventDestroy ( pClient->stateChangeNotify );
@@ -490,7 +463,7 @@ logClientId epicsStdCall logClientCreate (
         return NULL;
     }
 
-    if ( ! logClientSocketAttach () ) {
+    if ( ! osiSockAttach () ) {
         free ( pClient );
         return NULL;
     }
@@ -540,7 +513,7 @@ destroyStateChangeNotify:
 destroyMutex:
     epicsMutexDestroy ( pClient->mutex );
 releaseSocket:
-    logClientSocketRelease ();
+    osiSockRelease ();
     free ( pClient );
     return NULL;
 }

@@ -89,6 +89,11 @@ public:
 
 char** dbCompleteRecord(const char *cword)
 {
+    // The completion hook is installed before main() runs, while pdbbase
+    // stays NULL until the first dbLoadDatabase.
+    if(!cword || !pdbbase)
+        return NULL;
+
     const CStr word(cword);
 
     DBENTRY ent;

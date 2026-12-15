@@ -82,7 +82,7 @@ void dbTestIoc_registerRecordDeviceDriver(struct dbBase *);
 
 MAIN(dbCompleteRecordTest)
 {
-    testPlan(11);
+    testPlan(13);
     testdbPrepare();
 
     testDiag("No database loaded yet");
@@ -100,6 +100,10 @@ MAIN(dbCompleteRecordTest)
     testComplete("CA_TESTS:S", "CA_TESTS:SEQ", "CA_TESTS:SEQ", NULL);
     testComplete("CA_TESTS:", "CA_TESTS:",
                  "CA_TESTS:DONE", "CA_TESTS:LONG", "CA_TESTS:SEQ", NULL);
+
+    testDiag("No record matches");
+    testComplete("NOSUCH", NULL);
+    testComplete("CA_TESTS:X", NULL);
 
     testdbCleanup();
 

@@ -123,6 +123,11 @@ char** dbCompleteRecord(const char *cword)
             }
         }
 
+        if(first) { // no record matches 'word'
+            dbFinishEntry(&ent);
+            return NULL;
+        }
+
         // with prefix size known, iterate again to find suggestions
         typedef std::set<CStr> suggestions_t;
         suggestions_t suggestions;

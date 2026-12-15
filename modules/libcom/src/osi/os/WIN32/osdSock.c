@@ -34,13 +34,33 @@
 #include "osiSock.h"
 #include "errlog.h"
 #include "epicsVersion.h"
+#include "epicsThread.h"
 
+/* Serialize the reference count with the first startup and last cleanup. */
+static CRITICAL_SECTION socketLifecycleLock;
 static unsigned nAttached = 0;
 static WSADATA WsaData; /* version of winsock */
 
+static void initSocketLifecycleLock ( void *unused )
+{
+    (void) unused;
+    InitializeCriticalSection ( &socketLifecycleLock );
+}
+
+static void lockSocketLifecycle ( void )
+{
+    static epicsThreadOnceId once = EPICS_THREAD_ONCE_INIT;
+    epicsThreadOnce ( &once, initSocketLifecycleLock, NULL );
+    EnterCriticalSection ( &socketLifecycleLock );
+}
+
 LIBCOM_API unsigned epicsStdCall wsaMajorVersion ()
 {
-    return (unsigned) LOBYTE( WsaData.wVersion );
+    unsigned version;
+    lockSocketLifecycle ();
+    version = (unsigned) LOBYTE( WsaData.wVersion );
+    LeaveCriticalSection ( &socketLifecycleLock );
+    return version;
 }
 
 /*
@@ -50,8 +70,10 @@ LIBCOM_API int epicsStdCall osiSockAttach()
 {
     int status;
 
+    lockSocketLifecycle ();
     if (nAttached) {
         nAttached++;
+        LeaveCriticalSection ( &socketLifecycleLock );
         return TRUE;
     }
 
@@ -79,6 +101,8 @@ LIBCOM_API int epicsStdCall osiSockAttach()
      */
     status = WSAStartup(MAKEWORD(/*major*/2,/*minor*/2), &WsaData);
     if (status != 0) {
+        memset (&WsaData, '\0', sizeof(WsaData));
+        LeaveCriticalSection ( &socketLifecycleLock );
         fprintf(stderr,
             "Unable to attach to windows sockets version 2. error=%d\n", status);
         fprintf(stderr,
@@ -93,7 +117,7 @@ LIBCOM_API int epicsStdCall osiSockAttach()
 #   endif
 
     nAttached = 1u;
-
+    LeaveCriticalSection ( &socketLifecycleLock );
     return TRUE;
 }
 
@@ -102,6 +126,7 @@ LIBCOM_API int epicsStdCall osiSockAttach()
  */
 LIBCOM_API void epicsStdCall osiSockRelease()
 {
+    lockSocketLifecycle ();
     if (nAttached) {
         if (--nAttached==0u) {
             WSACleanup();
@@ -111,6 +136,7 @@ LIBCOM_API void epicsStdCall osiSockRelease()
             memset (&WsaData, '\0', sizeof(WsaData));
         }
     }
+    LeaveCriticalSection ( &socketLifecycleLock );
 }
 
 LIBCOM_API SOCKET epicsStdCall epicsSocketCreate (

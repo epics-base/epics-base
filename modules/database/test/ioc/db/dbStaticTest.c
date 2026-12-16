@@ -345,7 +345,7 @@ MAIN(dbStaticTest)
     char *ldirDup;
     FILE *fp = NULL;
 
-    testPlan(350);
+    testPlan(356);
     testdbPrepare();
 
     testdbReadDatabase("dbTestIoc.dbd", NULL, NULL);
@@ -453,6 +453,29 @@ MAIN(dbStaticTest)
     testDbVerify("testrec");
 
     testIocShutdownOk();
+
+    testDiag("dbFreeRecords() with aliases");
+    {
+        DBENTRY entry;
+        long status;
+
+        testOk1(dbFreeRecords(pdbbase) == 0);
+        testEntryRemoved("testrec");
+        testEntryRemoved("testalias");
+        testEntryRemoved("testalias2");
+        testEntryRemoved("testalias3");
+
+        dbInitEntry(pdbbase, &entry);
+        for (status = dbFirstRecordType(&entry); !status;
+             status = dbNextRecordType(&entry)) {
+            if (dbFirstRecord(&entry) != S_dbLib_recNotFound ||
+                entry.precordType->no_aliases != 0)
+                break;
+        }
+        testOk(status == S_dbLib_recordTypeNotFound,
+               "no records or aliases left in any record type");
+        dbFinishEntry(&entry);
+    }
 
     testdbCleanup();
 

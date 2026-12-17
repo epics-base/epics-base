@@ -2480,7 +2480,8 @@ int camessage ( struct client *client )
             }
             msg.m_postsize  = ntohl ( pLW[0] );
             msg.m_count     = ntohl ( pLW[1] );
-            if (msg.m_postsize >= ca_uint32_max - (sizeof(*mp) + 2 * sizeof ( *pLW ))) {
+            STATIC_ASSERT(CA_POSTSIZE_LIMIT <= ca_uint32_max - (sizeof(*mp) + 2 * sizeof ( *pLW )));
+            if (msg.m_postsize >= CA_POSTSIZE_LIMIT) {
                 if(CASDEBUG>0) {
                     errlogPrintf("Client ext msg size too large 0x%08x\n",
                                  (unsigned)msg.m_postsize);

@@ -67,6 +67,11 @@
 #define MAX_TCP                 ( 1024 * 16u ) /* so waveforms fit */
 #define MAX_MSG_SIZE            ( MAX_TCP ) /* the larger of tcp and udp max */
 
+/* Practical limit imposed on payload size of a single CA message.
+ * Valid sizes are between [0, LIMIT).  or 0 and LIMIT-1 inclusive
+ */
+#define CA_POSTSIZE_LIMIT 0xfffff000
+
 #define CA_PROTO_PRIORITY_MIN 0u
 #define CA_PROTO_PRIORITY_MAX 99u
 

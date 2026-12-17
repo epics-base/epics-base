@@ -93,7 +93,7 @@
 
 #ifndef RTEMS_LEGACY_STACK
 // setup own ntp-client to get time
-#include "epicsNtp.h"
+#include "epicsSimpleNtp.h"
 epicsEventId dhcpDone;
 #endif
 
@@ -1165,12 +1165,10 @@ POSIX_Init ( void *argument __attribute__((unused)))
         rtems_bsd_command_netstat(2, (char**) netstat_args);
     }
 
-    /* until now there is no NTP support in libbsd -> Sebastian Huber ... */
-    printf("\n***** Until now no NTP support in RTEMS 5 with rtems-libbsd *****\n");
     printf("\n***** Ask ntp server once... *****\n");
     if (rtemsInit_NTP_server_ip[0]=='\0') {
       printf ("***** No NTP server ...\n");
-    } else if (epicsNtpGetTime(rtemsInit_NTP_server_ip, &now) < 0) {
+    } else if (epicsSimpleNtpGetTime(rtemsInit_NTP_server_ip, &now) < 0) {
       printf ("***** Can't get time from ntp ...\n");
     } else {
       if (clock_settime(CLOCK_REALTIME, &now) < 0){
@@ -1259,8 +1257,6 @@ POSIX_Init ( void *argument __attribute__((unused)))
         epicsEnvSet ("IOC_STARTUP_SCRIPT", argv[1]);
     }
     atexit(exitHandler);
-    printf ("***** Starting EPICS application *****\n");
-
 
 #ifndef RTEMS_LEGACY_STACK
     // switch OS to async logging
@@ -1275,6 +1271,8 @@ POSIX_Init ( void *argument __attribute__((unused)))
                      NULL);
 #endif
 
+    printf ("***** Starting EPICS application *****\n");
+    printf (" main: %i: %s\n", argv[1] != NULL ? 2 : 1, argv);
     result = main (argv[1] != NULL ? 2 : 1, argv);
     printf ("***** IOC application terminating *****\n");
     epicsThreadSleep(1.0);

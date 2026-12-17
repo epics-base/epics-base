@@ -66,31 +66,8 @@ LIBCOM_API size_t
 LIBCOM_API size_t
     cvtUInt64ToHexString(epicsUInt64 val, char *pdest);
 
-/*max length of a string representation for various types*/
-#define CVT_FLOAT_STRING_MAX 26 /* precision is clipped: -1.23456789012345678e+123 */
-#define CVT_DOUBLE_STRING_MAX 26 /* precision is clipped: -1.23456789012345678e+123 */
-
-#define CVT_FLOAT_EXP_STRING_MAX 26 /* precision is clipped: -1.23456789012345678e+123 */
-#define CVT_DOUBLE_EXP_STRING_MAX 26 /* precision is clipped: -1.23456789012345678e+123 */
-#define CVT_FLOAT_COMPACT_STRING_MAX 26 /* precision is clipped: -1.23456789012345678e+123 */
-#define CVT_DOUBLE_COMPACT_STRING_MAX 26 /* precision is clipped: -1.23456789012345678e+123 */
-
-#define CVT_INT32_STRING_MAX 11  /* -2147483648 */
-#define CVT_UINT32_STRING_MAX 10 /* 4294967295 */
-#define CVT_INT64_STRING_MAX 20  /* -9223372036854775808 */
-#define CVT_UINT64_STRING_MAX 20 /* 18446744073709551615 */
-
-#define CVT_INT32_HEX_STRING_MAX 8  /* 0xFFFFFFFF */
-#define CVT_UINT32_HEX_STRING_MAX 8 /* 0xFFFFFFFF */
-#define CVT_INT64_HEX_STRING_MAX 16  /* 0xFFFFFFFFFFFFFFFF */
-#define CVT_UINT64_HEX_STRING_MAX 16 /* 0xFFFFFFFFFFFFFFFF */
-
-#define CVT_INT32_OCTAL_STRING_MAX 11  /* 037777777777 */
-#define CVT_UINT32_OCTAL_STRING_MAX 11 /* 03777777777 */
-#define CVT_INT64_OCTAL_STRING_MAX 22  /* 01777777777777777777777 */
-#define CVT_UINT64_OCTAL_STRING_MAX 22 /* 01777777777777777777777 */
-
-#define CVT_SCRATCH_SIZE 26 /* biggest possible buffer required for any conversion */
+/* biggest possible buffer required for any conversion */
+#define CVT_SCRATCH_SIZE sizeof("-1.23456789012345678e+123")
 
 /* Support the original names */
 

@@ -6,16 +6,22 @@
 * in file LICENSE that is included with this distribution.
 \*************************************************************************/
 
-#ifndef INC_osiNTPTime_H
-#define INC_osiNTPTime_H
+#ifndef INC_osiSNTPTime_H
+#define INC_osiSNTPTime_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void NTPTime_Init(int priority);
-void NTPTime_Shutdown(void *dummy);
-int  NTPTime_Report(int level);
+/*
+ * Simple NTP Time Provider
+ *
+ * Poll the NTP server every 60 seconds and update EPICS time
+ */
+
+void SNTPTime_Init(int priority);
+void SNTPTime_Shutdown(void *dummy);
+int  SNTPTime_Report(int level);
 
 #ifdef __cplusplus
 }

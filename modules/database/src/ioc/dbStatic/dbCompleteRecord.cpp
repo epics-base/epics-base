@@ -89,6 +89,11 @@ public:
 
 char** dbCompleteRecord(const char *cword)
 {
+    // The completion hook is installed before main() runs, while pdbbase
+    // stays NULL until the first dbLoadDatabase.
+    if(!cword || !pdbbase)
+        return NULL;
+
     const CStr word(cword);
 
     DBENTRY ent;
@@ -116,6 +121,11 @@ char** dbCompleteRecord(const char *cword)
                     prefix = prefix.commonPrefix(name, word.size());
                 }
             }
+        }
+
+        if(first) { // no record matches 'word'
+            dbFinishEntry(&ent);
+            return NULL;
         }
 
         // with prefix size known, iterate again to find suggestions

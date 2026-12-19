@@ -844,8 +844,17 @@ LIBCOM_API void epicsStdCall epicsThreadSetPriority(epicsThreadId pthreadInfo,un
     if(!pthreadInfo->isEpicsThread) {
         /* not allowed to avoid dealing with (potentially) different scheduling
          * policies (FIFO vs. RR vs. OTHER vs. ...)
+         *
+         * On RTEMS check if the thread is __main__? It is not an
+         * EPICS thread and this warning can happen on exit.
+         *
          */
-        fprintf(stderr,"epicsThreadSetPriority called by non epics thread\n");
+#ifdef __rtems__
+        if (epicsThreadGetPosixThreadId(pthreadInfo) == 0) {
+            return;
+        }
+#endif /* __rtems__ */
+        fprintf(stderr, "epicsThreadSetPriority called by non epics thread\n");
         return;
     }
     pthreadInfo->osiPriority = priority;

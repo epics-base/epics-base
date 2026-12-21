@@ -55,7 +55,7 @@ public:
     searchTimer (
         class searchTimerNotify &, epicsTimerQueue &,
         const unsigned index, epicsMutex &,
-        bool boostPossible );
+        bool boostPossible, double maxPeriod );
     virtual ~searchTimer ();
     void start ( epicsGuard < epicsMutex > & );
     void shutdown (
@@ -88,6 +88,7 @@ private:
     ca_uint32_t dgSeqNoAtTimerExpireBegin;
     ca_uint32_t dgSeqNoAtTimerExpireEnd;
     const bool boostPossible;
+    const double maxPeriod;  // EPICS_CA_MAX_SEARCH_PERIOD
     bool stopped;
 
     expireStatus expire ( const epicsTime & currentTime );

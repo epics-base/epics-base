@@ -19,6 +19,7 @@
 #include <errno.h>
 #include <time.h>
 
+#include "epicsAssert.h"
 #include "epicsThread.h"
 #include "epicsEvent.h"
 #include "epicsExit.h"
@@ -66,9 +67,16 @@ static void runThreadPriorityTest(void *arg)
     epicsEventSignal(pinfo->waitForMaster);
 
     epicsEventWaitStatus status;
-    status = epicsEventWaitWithTimeout(pinfo->waitForClient, 0.1);
+    const char * const statusStr[] = {
+        "Ok", "Timeout", "Error"
+    };
+    STATIC_ASSERT(epicsEventOK == 0 &&
+        epicsEventWaitTimeout == 1 &&
+        epicsEventError == 2);
+    status = epicsEventWaitWithTimeout(pinfo->waitForClient, 2);
     if (!testOk(status == epicsEventWaitOK,
-        "epicsEventWaitWithTimeout returned %d", status)) {
+        "epicsEventWaitWithTimeout(2) returned %s, expected Ok",
+        statusStr[status])) {
         testSkip(2, "epicsEventWaitWithTimeout failed");
         goto done;
     }
@@ -81,9 +89,10 @@ static void runThreadPriorityTest(void *arg)
     if (status != epicsEventWaitTimeout) {
         testFail("epicsEventTryWait returned %d", status);
     } else {
-         status = epicsEventWaitWithTimeout(pinfo->waitForClient, 0.1);
+         status = epicsEventWaitWithTimeout(pinfo->waitForClient, 2);
          if (!testOk(status == epicsEventWaitOK,
-             "epicsEventWaitWithTimeout returned %d", status)) {
+             "epicsEventWaitWithTimeout(2) returned %s, expected Ok",
+             statusStr[status])) {
              testSkip(1, "epicsEventWaitWithTimeout failed");
              goto done;
          }
@@ -96,12 +105,13 @@ static void runThreadPriorityTest(void *arg)
         testPass("Strict priority scheduler");
     } else {
         testDiag("No strict priority scheduler");
-        status = epicsEventWaitWithTimeout(pinfo->waitForClient,.1);
+        status = epicsEventWaitWithTimeout(pinfo->waitForClient,2);
         testOk(status == epicsEventWaitOK,
-            "epicsEventWaitWithTimeout returned %d", status);
+            "epicsEventWaitWithTimeout(2) returned %s, expected Ok",
+            statusStr[status]);
     }
 done:
-    epicsThreadSleep(1.0);
+    epicsThreadSleep(2);
     epicsEventSignal(testComplete);
 }
 

@@ -294,6 +294,7 @@ void udpSockFanoutTestIface(const osiSockAddr* addr)
     any.ia.sin_addr.s_addr = htonl(INADDR_ANY);
     any.ia.sin_port = addr->ia.sin_port;
 
+    memset(&buf, 0, sizeof(buf));
     buf.msg.cmd = htons(6);
     buf.msg.size = htons(16);
     buf.msg.dtype = htons(5);
@@ -362,7 +363,10 @@ cleanup:
 
 /* This test violates the principle of unittest isolation by broadcasting
  * on the well known CA search port on all interfaces.  There is no
- * portable way to avoid this.  (eg. 127.255.255.255 is Linux specific)
+ * portable way to avoid this, e.g. 127.255.255.255 is Linux specific.
+ * There's no guarantee that broadcasts reach all sockets sharing a port,
+ * (e.g. on Appveyor, or when using a VPN) so the success count check is
+ * marked as a TODO for Windows.
  */
 static
 void udpSockFanoutTest()
@@ -402,8 +406,14 @@ void udpSockFanoutTest()
 
     ellFree(&ifaces);
 
-    testOk(foundNotLo, "Found non-loopback interface");
+    testOk(foundNotLo, "Found a non-loopback interface");
+#ifdef _WIN32
+    testTodoBegin("Broadcast fanouts aren't guaranteed");
+#endif
     testOk(nsuccess>0, "Successes %u", nsuccess);
+#ifdef _WIN32
+    testTodoEnd();
+#endif
 
     epicsSocketDestroy(dummy);
 }

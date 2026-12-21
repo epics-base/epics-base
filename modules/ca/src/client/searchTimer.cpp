@@ -41,7 +41,7 @@ searchTimer::searchTimer (
         epicsTimerQueue & queueIn,
         const unsigned indexIn,
         epicsMutex & mutexIn,
-        bool boostPossibleIn ) :
+        bool boostPossibleIn, double maxPeriodIn ) :
     timeAtLastSend ( epicsTime::getCurrent () ),
     timer ( queueIn.createTimer () ),
     iiu ( iiuIn ),
@@ -55,6 +55,7 @@ searchTimer::searchTimer (
     dgSeqNoAtTimerExpireBegin ( 0u ),
     dgSeqNoAtTimerExpireEnd ( 0u ),
     boostPossible ( boostPossibleIn ),
+    maxPeriod ( maxPeriodIn ),
     stopped ( false )
 {
 }
@@ -392,7 +393,11 @@ double searchTimer::period (
     epicsGuard < epicsMutex > & guard ) const
 {
     guard.assertIdenticalMutex ( this->mutex );
-    return (1 << this->index ) * this->iiu.getRTTE ( guard );
+    // the number of timers assumes the minimum round trip estimate,
+    // a larger estimate must not stretch the slowest periods beyond
+    // EPICS_CA_MAX_SEARCH_PERIOD
+    double period = (1 << this->index ) * this->iiu.getRTTE ( guard );
+    return period < this->maxPeriod ? period : this->maxPeriod;
 }
 
 searchTimerNotify::~searchTimerNotify () {}

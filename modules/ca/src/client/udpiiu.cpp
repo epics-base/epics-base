@@ -164,7 +164,7 @@ udpiiu::udpiiu (
     for ( unsigned i = 0; i < this->nTimers; i++ ) {
         this->ppSearchTmr[i].reset (
             new searchTimer ( *this, timerQueue, i, cacMutexIn,
-                i > this->beaconAnomalyTimerIndex ) );
+                i > this->beaconAnomalyTimerIndex, this->maxPeriod ) );
     }
 
     this->repeaterPort =

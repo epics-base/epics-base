@@ -420,15 +420,16 @@ double epicsStdCall epicsTimeDiffInSeconds (const epicsTimeStamp *pLeft, const e
      *
      * 0xffffffff*1000000000 < 2**62
      * 0x200000000*1000000002 < 2**63
-     * so there is (just barely) space to add 2 TSs as signed 64-bit integers without overflow
+     * There is space to add 2 TSs as signed 64-bit integers without overflow
      */
 
-    // handle over/underflow as u32 when subtracting
-    epicsInt64 nsec = epicsInt32(pLeft->secPastEpoch - pRight->secPastEpoch);
+    // Subtract seconds as u32 to wrap, then sign-extend
+    epicsUInt32 sec = pLeft->secPastEpoch - pRight->secPastEpoch;
+    epicsInt64 nsec = epicsInt32(sec);
     nsec *= nSecPerSec;
-    nsec += epicsInt32(pLeft->nsec) - epicsInt32(pRight->nsec);
+    nsec += epicsInt64(pLeft->nsec) - epicsInt64(pRight->nsec);
 
-    return double(nsec)*1e-9;
+    return double(nsec) / double(nSecPerSec);
 }
 
 void epicsStdCall epicsTimeAddSeconds (epicsTimeStamp *pDest, double seconds)

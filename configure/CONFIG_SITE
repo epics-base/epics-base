@@ -142,44 +142,55 @@ HOST_WARN=YES
 #  Must be either YES or NO.
 CROSS_WARN=YES
 
-# Installation directory, if you want Base to be installed into a
-#  different location then uncomment and set this.
-#INSTALL_LOCATION=<fullpathname>
-
-# The location from which files placed in INSTALL_LOCATION will actually run.
-# This path is compiled into executables, and so should be an absolute.
-#  May be used to achieve the effect of autotools.  eg.
-#   ./configure --prefix=<FINAL_LOCATION>
-#   make DESTDIR=<INSTALL_LOCATION>
-# Defaults to the absolute expansion of $(INSTALL_LOCATION)
-#FINAL_LOCATION=
-
 # Use POSIX thread priority scheduling (if available).
 #  Must be either YES or NO
 USE_POSIX_THREAD_PRIORITY_SCHEDULING = YES
-
-# Site version number, if set will append '-' and this string to the
-#  EPICS version number string that is reported by many tools.
-EPICS_SITE_VERSION =
 
 # For GNU compiler, use pipes rather than temporary files for
 #  communication between the various stages of compilation.
 #  Must be either YES or NO
 GCC_PIPE = NO
 
+# Installation directory. If you want Base to be installed into a
+#  different location during the build, uncomment and set this variable
+#  to the destination path.
+#  Unlike other settings in this file, the value of this setting will
+#  apply ONLY to the build and installation of EPICS Base itself, not
+#  to other modules built with the build system from Base.
+#INSTALL_LOCATION=<fullpathname>
+
+# Other settings here can be limited to Base only by wrapping them in:
+#   ifdef BASE_TOP
+#     FINAL_LOCATION=/opt/epics/base
+#   endif
+
+# Location of the final installation. This gives the location where the
+#  files that the build installs will actually be copied to be run.
+#  This path is compiled into executables, and must be an absolute path.
+#  May be used like setting --prefix for an autotools build.  eg.
+#    ./configure --prefix=<FINAL_LOCATION>
+#    make DESTDIR=<INSTALL_LOCATION>
+#  Defaults to the absolute expansion of $(INSTALL_LOCATION).
+#FINAL_LOCATION=
+
 # Set RPATH when linking executables and libraries.
-#  Must be either YES, NO, or ORIGIN.  If you set this to NO you must also provide a
+#  Must be either YES, NO, or ORIGIN.  If set to NO you must also provide a
 #  way for Base executables to find their shared libraries when they are
 #  run at build-time, e.g. set the LD_LIBRARY_PATH environment variable.
-#  ORIGIN is a feature of the ELF executable format used by Linux, freebsd, and solaris.
+#  ORIGIN is a feature of the ELF executable format used on Linux & freebsd.
+#  Also see the LINKER_ORIGIN_ROOT setting below.
 LINKER_USE_RPATH = YES
 
-# Only used when LINKER_USE_RPATH=ORIGIN
 # The build time root(s) of the relocatable tree (separate multiple w/ ':').
-# Linking to libraries under any root directory will be relative.
-# Linking to libraries outside of this root will be absolute.
-# All root directories are considered to be the same.
+#  Linking to libraries under any root directory will be relative.
+#  Linking to libraries outside of these roots will be absolute.
+#  All root directories are considered to be the same.
+#  This setting is only used when LINKER_USE_RPATH=ORIGIN
 LINKER_ORIGIN_ROOT = $(INSTALL_LOCATION)
+
+# Site version number. Setting this will append '-' and this string to
+#  the EPICS version number string that is reported by many tools.
+EPICS_SITE_VERSION =
 
 # Overrides for the settings above may appear in a CONFIG_SITE.local file
 -include $(CONFIG)/CONFIG_SITE.local

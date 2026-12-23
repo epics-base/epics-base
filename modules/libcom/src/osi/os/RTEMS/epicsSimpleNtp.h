@@ -3,12 +3,23 @@
 * http://www.lettier.com/
 * SPDX-License-Identifier: BSD-3-Clause
 \*************************************************************************/
-#ifndef EPICSNTP_H
-#define EPICSNTP_H
+#ifndef EPICSSIMPLENTP_H
+#define EPICSSIMPLENTP_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define NTP_TIMESTAMP_DELTA 2208988800ull
 
-int epicsNtpGetTime(char *ntpIp, struct timespec *now);
+int epicsSimpleNtpGetTime(const char *ntpIp, struct timespec *now);
+
+/*
+ * Calls to hold a socket open
+ */
+int epicsSimpleNtpOpen(int *sockfd, int timeout_secs);
+int epicsSimpleNtpClose(const int sockfd);
+int epicsSimpleNtpQuery(const int sockfd, const char *ntpIp, struct timespec *now);
 
 typedef struct
 {
@@ -39,4 +50,9 @@ typedef struct
   uint32_t txTm_f;         // 32 bits. Transmit time-stamp fraction of a second.
 
 } ntp_packet;              // Total: 384 bits or 48 bytes.
-#endif // EPICSNTP_H
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // EPICSSIMPLENTP_H

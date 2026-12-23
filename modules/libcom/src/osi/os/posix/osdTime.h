@@ -32,11 +32,11 @@ LIBCOM_API void epicsStdCall
     convertDoubleToWakeTime(double timeout,struct timespec *wakeTime);
 
 #ifdef __rtems__
-void osdNTPInit(void);
-int  osdNTPGet(struct timespec *now);
+void osdSNTPInit(void);
+int  osdSNTPGet(struct timespec *now);
 int osdTickGet(void);
 int  osdTickRateGet(void);
-void osdNTPReport(void);
+void osdSNTPReport(void);
 #endif
 
 #ifdef __cplusplus
@@ -44,4 +44,3 @@ void osdNTPReport(void);
 #endif /* __cplusplus */
 
 #endif /* ifndef osdTimeh */
-

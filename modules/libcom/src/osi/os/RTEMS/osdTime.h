@@ -17,9 +17,9 @@ extern "C" {
 
 void osdTimeRegister(void);
 
-void osdNTPInit(void);
-int  osdNTPGet(struct timespec *);
-void osdNTPReport(void);
+void osdSNTPInit(void);
+int  osdSNTPGet(struct timespec *);
+void osdSNTPReport(void);
 
 int  osdTickRateGet(void);
 int  osdTickGet(void);

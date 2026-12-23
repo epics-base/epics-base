@@ -2,7 +2,7 @@
 # Copyright (c) 2010 UChicago Argonne LLC, as Operator of Argonne
 #     National Laboratory.
 # EPICS BASE is distributed subject to a Software License Agreement found
-# in file LICENSE that is included with this distribution. 
+# in file LICENSE that is included with this distribution.
 #*************************************************************************
 
 # This is a Makefile fragment, see src/libCom/Makefile.
@@ -81,12 +81,16 @@ Com_SRCS += epicsGeneralTime.c
 
 # Time providers
 Com_SRCS += osiClockTime.c
-Com_SRCS_vxWorks += osiNTPTime.c tz2timezone.c
-Com_SRCS_RTEMS += osiNTPTime.c
+Com_SRCS_vxWorks += osiSNTPTime.c tz2timezone.c
+Com_SRCS_RTEMS += osiSNTPTime.c
 
 ifeq ($(OS_CLASS),vxWorks)
 osdTime.o: USR_CXXFLAGS += -DBUILD_TIME=$(shell perl -e 'print time')
 endif
+
+# RTEMS SNTP support
+INC_RTEMS += epicsSimpleNtp.h
+Com_SRCS_RTEMS += epicsSimpleNtp.c
 
 Com_SRCS += osdSock.c
 Com_SRCS += osdSockAddrReuse.cpp
@@ -153,7 +157,7 @@ OBJS_vxWorks = vxComLibrary
 
 INC_WIN32 += epicsAtomicMS.h
 
-Com_SRCS_WIN32 += epicsGetopt.c 
+Com_SRCS_WIN32 += epicsGetopt.c
 Com_SRCS_WIN32 += setThreadName.cpp
 #Com_SRCS_WIN32 += dllmain.cpp
 Com_SRCS_WIN32 += forceBadAllocException.cpp

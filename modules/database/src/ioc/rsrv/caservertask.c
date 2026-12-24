@@ -1436,8 +1436,11 @@ void casExpandBuffer ( struct message_buffer *buf, ca_uint32_t size, int sendbuf
         return; /* shouldn't happen */
 
     } else if(!rsrvLargeBufFreeListTCP) {
+        STATIC_ASSERT(CA_POSTSIZE_LIMIT <= 0xfffff000);
         // round up to multiple of 4K
         size = ((size-1)|0xfff)+1;
+        if(size==0)
+            return; // overflow, refuse to expand (paranoia)
 
         if (buf->type==mbtLargeTCP) {
             newbuf = realloc (buf->buf, size);

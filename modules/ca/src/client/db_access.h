@@ -19,6 +19,7 @@
 
 #include "epicsTypes.h"
 #include "epicsTime.h"
+#include "compilerSpecific.h"
 
 #include "libCaAPI.h"
 
@@ -523,7 +524,9 @@ struct dbr_ctrl_double{
  * appended to the end of the structure so that they can be addressed as an
  * array through a pointer to the value field.
  *
- * \sa dbr_size, dbr_value_size
+ * \deprecated Replace with dbr_size_chk()
+ *
+ * \sa dbr_size, dbr_size_chk(), dbr_value_size
  *
  * \param[in] TYPE The data type.
  * \param[in] COUNT The element count.
@@ -537,7 +540,7 @@ struct dbr_ctrl_double{
  *
  * Array indexed by the `DBR_XXXX` type code.
  *
- * \sa dbr_size_n()
+ * \sa dbr_size_chk()
  */
 LIBCA_API extern const unsigned short dbr_size[];
 
@@ -548,9 +551,42 @@ LIBCA_API extern const unsigned short dbr_size[];
  * If the type is a structure the size of the value field is returned otherwise
  * the size of the type is returned.
  *
- * \sa dbr_size_n()
+ * \sa dbr_size_chk()
  */
 LIBCA_API extern const unsigned short dbr_value_size[];
+
+/** \brief Returns the size in bytes of a `DBR_XXXX` type with `count` elements.
+ *
+ * This is a range-checked, overflow-safe equivalent of the dbr_size_n() macro.
+ * For DBR types that are structures the value field is always the last field.
+ * When `count` is greater than one, `count-1` elements are appended to it and
+ * can be accessed as an array with a pointer to the value field.
+ * When `count` is zero the routine returns the structure's size excluding the
+ * `value` field, so zero element arrays are sized correctly.
+ * This applies to the plain `DBR` types with no metadata, so returning zero
+ * isn't an accurate indication of any parameter errors.
+ *
+ * The result is computed and returned using 64-bit arithmetic so that a large
+ * (or malicious) element count cannot overflow the calculation.
+ * An invalid data type or a negative count return 0.
+ *
+ * \sa dbr_size, dbr_value_size, dbr_size_n
+ *
+ * \param[in] type The data type.
+ * \param[in] count The element count.
+ * \returns The size in bytes of the specified type
+ * with the specified number of elements.
+ */
+#ifndef db_accessHFORdb_accessC
+static EPICS_ALWAYS_INLINE
+epicsUInt64 dbr_size_chk(unsigned type, epicsInt64 count)
+{
+    if (type > (unsigned) LAST_BUFFER_TYPE || count < 0)
+        return 0;
+    return (epicsUInt64) dbr_size[type]
+        + (epicsUInt64) (count - 1) * dbr_value_size[type];
+}
+#endif /*db_accessHFORdb_accessC*/
 
 #ifndef db_accessHFORdb_accessC
 /* class for each type's value */

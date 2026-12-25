@@ -24,8 +24,6 @@ typedef struct epicsThreadOSD {
     ELLNODE            node;
     int                refcnt;
     pthread_t          tid;
-    pthread_attr_t     attr;
-    struct sched_param schedParam;
     int                schedPolicy;
     EPICSTHREADFUNC    createFunc;
     void              *createArg;

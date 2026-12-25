@@ -38,9 +38,9 @@ void epicsThreadShowInfo(epicsThreadId pthreadInfo, unsigned int level)
         struct sched_param param;
         int priority = 0;
 
-        if (pthreadInfo->tid) {
+        if (epicsThreadGetPosixThreadId(pthreadInfo)) {
             int policy;
-            int status = pthread_getschedparam(pthreadInfo->tid, &policy,
+            int status = pthread_getschedparam(epicsThreadGetPosixThreadId(pthreadInfo), &policy,
                 &param);
 
             if (!status)
@@ -49,8 +49,8 @@ void epicsThreadShowInfo(epicsThreadId pthreadInfo, unsigned int level)
         fprintf(epicsGetStdout(),"%16.16s %14p %8lu    %3d%8d %8.8s%s\n",
              pthreadInfo->name,
              pthreadInfo,(unsigned long)pthreadInfo->lwpId,
-             pthreadInfo->osiPriority,priority,
-             pthreadInfo->isSuspended ? "SUSPEND" : "OK",
+             epicsThreadGetPriority(pthreadInfo),priority,
+             epicsThreadIsSuspended(pthreadInfo) ? "SUSPEND" : "OK",
              epicsAtomicGetIntT(&pthreadInfo->isRunning) ? "" : " ZOMBIE");
     }
 }

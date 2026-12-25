@@ -17,6 +17,7 @@
 extern char *env_nfsServer;
 extern char *env_nfsPath;
 extern char *env_nfsMountPoint;
+extern char *env_ifname;
 
 #ifdef __cplusplus
 extern "C" {

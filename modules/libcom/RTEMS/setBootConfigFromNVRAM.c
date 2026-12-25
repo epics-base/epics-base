@@ -32,6 +32,7 @@
 char *env_nfsServer;
 char *env_nfsPath;
 char *env_nfsMountPoint;
+char *env_ifname;
 
 #if defined(HAVE_MOTLOAD) || defined(HAVE_PPCBUG) || defined(__mcf528x__)
 
@@ -140,7 +141,7 @@ applyNetConfig(const struct boot_net_config *cfg,
         rtems_bsdnet_bootp_server_address.s_addr = cfg->bootp_server_addr;
 #else
     char ifnamebuf[IF_NAMESIZE];
-    char *ifname = if_indextoname(1, ifnamebuf);
+    char *ifname = env_ifname ? env_ifname : if_indextoname(1, ifnamebuf);
     if (ifname == NULL) {
         printf("No network interface found\n");
         return -1;
@@ -165,6 +166,221 @@ applyNetConfig(const struct boot_net_config *cfg,
 #endif
     return 0;
 }
+
+#if defined(HAVE_PPCBUG) || defined(HAVE_VXBOOT)
+static char *addr(char *cbuf, uint32_t addr)
+{
+    struct in_addr a;
+    if ((a.s_addr = addr) == 0)
+        return NULL;
+    return (char *)inet_ntop(AF_INET, &a, cbuf, INET_ADDRSTRLEN);
+}
+#endif
+
+#if defined(NVRAM_INDIRECT)
+# ifndef NVRAM_INDIRECT_ADDR_LO
+#  define NVRAM_INDIRECT_ADDR_LO 0x80000074
+# endif
+# ifndef NVRAM_INDIRECT_ADDR_HI
+#  define NVRAM_INDIRECT_ADDR_HI 0x80000075
+# endif
+# ifndef NVRAM_INDIRECT_DATA
+#  define NVRAM_INDIRECT_DATA 0x80000077
+# endif
+#endif
+
+#if defined(HAVE_VXBOOT)
+
+#ifndef NVRAM_VXBOOT_OFFSET
+# define NVRAM_VXBOOT_OFFSET 0x100
+#endif
+
+struct vxboot_nvram {
+    char *boot_file;
+    char *client_ip;
+    char *client_netmask;
+    char *host_ip;
+    char *gateway_ip;
+    char *user;
+    char *passwd;
+    char *target_name;
+    char *startup_script;
+    char *other;
+};
+
+static char bootline[256];
+static struct vxboot_nvram vx_nvram;
+
+static int
+readVxbootNvram(void)
+{
+    static const struct {
+        const char *key;
+        char **val;
+    } vxboot_params[] = {
+        { "h",  &vx_nvram.host_ip },
+        { "g",  &vx_nvram.gateway_ip },
+        { "u",  &vx_nvram.user },
+        { "pw", &vx_nvram.passwd },
+        { "tn", &vx_nvram.target_name },
+        { "s",  &vx_nvram.startup_script },
+        { "o",  &vx_nvram.other },
+    };
+    char *token, *saved = NULL;
+    size_t i;
+
+# if defined(NVRAM_INDIRECT)
+    volatile char *addrLo = (volatile char *)NVRAM_INDIRECT_ADDR_LO;
+    volatile char *addrHi = (volatile char *)NVRAM_INDIRECT_ADDR_HI;
+    volatile char *data = (volatile char *)NVRAM_INDIRECT_DATA;
+    int addr = NVRAM_VXBOOT_OFFSET;
+
+    for (i = 0; i < sizeof bootline - 1; i++) {
+        *addrLo = addr & 0xFF;
+        *addrHi = (addr >> 8) & 0xFF;
+        if ((bootline[i] = *data) == '\0')
+            break;
+        addr++;
+    }
+    bootline[i] = '\0';
+# elif defined(BSP_NVRAM_BASE_ADDR)
+    volatile char *nvp =
+        (volatile char *)(BSP_NVRAM_BASE_ADDR+NVRAM_VXBOOT_OFFSET);
+
+    for (i = 0; i < sizeof bootline - 1; i++) {
+        if ((bootline[i] = nvp[i]) == '\0')
+            break;
+    }
+    bootline[i] = '\0';
+# elif defined(BSP_I2C_USR_EEPROM_DEV_NAME)
+    int fd;
+    if ((fd = open(BSP_I2C_USR_EEPROM_DEV_NAME, 0)) < 0) {
+        printf("Can't open %s: %s\n",
+               BSP_I2C_USR_EEPROM_DEV_NAME, strerror(errno));
+        return -1;
+    }
+    lseek(fd, NVRAM_VXBOOT_OFFSET, SEEK_SET);
+    if (read(fd, bootline, sizeof bootline - 1) != sizeof bootline - 1) {
+        printf("Can't read %s: %s\n",
+               BSP_I2C_USR_EEPROM_DEV_NAME, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    bootline[sizeof bootline - 1] = '\0';
+# else
+#  error "No way to read VxWorks boot line!"
+# endif
+
+    if ((bootline[0] == '\0') || (bootline[0] == (char)0xFF)) {
+        printf("No VxWorks boot line at NVRAM offset 0x%x\n",
+               NVRAM_VXBOOT_OFFSET);
+        return -1;
+    }
+
+    vx_nvram.boot_file = epicsStrtok_r(bootline, " ", &saved);
+
+    while ((token = epicsStrtok_r(NULL, " ", &saved)) != NULL) {
+        char *val = strchr(token, '=');
+        if (val == NULL)
+            continue;
+        *val++ = '\0';
+        if (strcmp(token, "e") == 0) {
+            char *mask = strchr(val, ':');
+            if (mask != NULL)
+                *mask++ = '\0';
+            vx_nvram.client_ip = val;
+            vx_nvram.client_netmask = mask;
+            continue;
+        }
+        for (i = 0; i < sizeof vxboot_params / sizeof vxboot_params[0]; i++) {
+            if (strcmp(token, vxboot_params[i].key) == 0) {
+                *vxboot_params[i].val = val;
+                break;
+            }
+        }
+    }
+
+    printf("VxWorks boot line:\n");
+    printf("  boot_file      = %s\n",
+           vx_nvram.boot_file ? vx_nvram.boot_file : "NULL");
+    printf("  client_ip      = %s\n",
+           vx_nvram.client_ip ? vx_nvram.client_ip : "NULL");
+    printf("  client_netmask = %s\n",
+           vx_nvram.client_netmask ? vx_nvram.client_netmask : "NULL");
+    printf("  host_ip        = %s\n",
+           vx_nvram.host_ip ? vx_nvram.host_ip : "NULL");
+    printf("  gateway_ip     = %s\n",
+           vx_nvram.gateway_ip ? vx_nvram.gateway_ip : "NULL");
+    printf("  user           = %s\n",
+           vx_nvram.user ? vx_nvram.user : "NULL");
+    printf("  passwd         = %s\n",
+           vx_nvram.passwd ? vx_nvram.passwd : "NULL");
+    printf("  target_name    = %s\n",
+           vx_nvram.target_name ? vx_nvram.target_name : "NULL");
+    printf("  startup_script = %s\n",
+           vx_nvram.startup_script ? vx_nvram.startup_script : "NULL");
+    printf("  other          = %s\n",
+           vx_nvram.other ? vx_nvram.other : "NULL");
+
+    if ((vx_nvram.client_ip == NULL) || (vx_nvram.client_netmask == NULL)) {
+        printf("VxWorks boot line has no usable e= field\n");
+        return -1;
+    }
+    return 0;
+}
+
+static int
+setBootConfigFromVxboot(char *ntp_server_ip, size_t ntp_server_ip_size)
+{
+    static char ip_netmask[INET_ADDRSTRLEN];
+    static char cmdline[256];
+    struct boot_net_config cfg = {0};
+    epicsUInt32 mask;
+    char *sep;
+
+    if ((readVxbootNvram() != 0)
+     || (epicsParseUInt32(vx_nvram.client_netmask, &mask, 16, NULL) != 0)
+     || ((cfg.netmask = addr(ip_netmask, mask)) == NULL))
+        return 1;
+    cfg.ip_address      = vx_nvram.client_ip;
+    cfg.gateway         = vx_nvram.gateway_ip;
+    cfg.server          = vx_nvram.host_ip;
+    cfg.ntp_server      = vx_nvram.host_ip;
+    cfg.bootp_boot_file = vx_nvram.boot_file;
+
+#ifdef RTEMS_LEGACY_STACK
+    if (rtems_bsdnet_config.bootp != NULL)
+        return 0;
+#else
+    {
+        static char ifnamebuf[IF_NAMESIZE];
+        char *unit = strchr(vx_nvram.boot_file, '(');
+
+        if (unit && isdigit((unsigned char)unit[1])
+         && if_indextoname(1, ifnamebuf)) {
+            ifnamebuf[strlen(ifnamebuf) - 1] = unit[1];
+            env_ifname = ifnamebuf;
+        }
+    }
+#endif
+    if (applyNetConfig(&cfg, ntp_server_ip, ntp_server_ip_size) != 0)
+        return -1;
+
+    if ((vx_nvram.startup_script != NULL)
+     && ((sep = strrchr(vx_nvram.startup_script, '/')) != NULL)
+     && (sep[1] != '\0')) {
+        snprintf(cmdline, sizeof cmdline, "%s", vx_nvram.startup_script);
+        cmdline[sep - vx_nvram.startup_script] = ':';
+        rtems_bsdnet_bootp_cmdline = cmdline;
+        splitRtemsBsdnetBootpCmdline();
+    }
+    else {
+        printf("No usable startup script path\n");
+    }
+    return 0;
+}
+#endif /* HAVE_VXBOOT */
 
 #endif /* HAVE_MOTLOAD || HAVE_PPCBUG || __mcf528x__ */
 
@@ -240,6 +456,15 @@ setBootConfigFromNVRAM(char *ntp_server_ip, size_t ntp_server_ip_size)
     const char *mot_script_boot;
     volatile char *nvp;
     struct boot_net_config cfg = {0};
+
+#if defined(HAVE_VXBOOT)
+    {
+        int ret = setBootConfigFromVxboot(ntp_server_ip, ntp_server_ip_size);
+        if (ret <= 0)
+            return ret;
+        printf("Falling back to MOTLOAD GEV\n");
+    }
+#endif /* HAVE_VXBOOT */
 
 # if defined(BSP_NVRAM_BASE_ADDR)
     nvp = (volatile char *)(BSP_NVRAM_BASE_ADDR+0x70f8);
@@ -341,26 +566,6 @@ struct ppcbug_nvram {
     char                ArgumentFilenameString[64];
 };
 
-static char *addr(char *cbuf, uint32_t addr)
-{
-    struct in_addr a;
-    if ((a.s_addr = addr) == 0)
-        return NULL;
-    return (char *)inet_ntop(AF_INET, &a, cbuf, INET_ADDRSTRLEN);
-}
-
-#if defined(NVRAM_INDIRECT)
-# ifndef NVRAM_INDIRECT_ADDR_LO
-#  define NVRAM_INDIRECT_ADDR_LO 0x80000074
-# endif
-# ifndef NVRAM_INDIRECT_ADDR_HI
-#  define NVRAM_INDIRECT_ADDR_HI 0x80000075
-# endif
-# ifndef NVRAM_INDIRECT_DATA
-#  define NVRAM_INDIRECT_DATA 0x80000077
-# endif
-#endif
-
 #ifndef NVRAM_NIOT_OFFSET
 # define NVRAM_NIOT_OFFSET 0x1000
 #endif
@@ -373,6 +578,15 @@ setBootConfigFromNVRAM(char *ntp_server_ip, size_t ntp_server_ip_size)
     static char ip_netmask[INET_ADDRSTRLEN];
     static char server[INET_ADDRSTRLEN];
     static char gateway[INET_ADDRSTRLEN];
+
+#if defined(HAVE_VXBOOT)
+    {
+        int ret = setBootConfigFromVxboot(ntp_server_ip, ntp_server_ip_size);
+        if (ret <= 0)
+            return ret;
+        printf("Falling back to PPCBUG NIOT\n");
+    }
+#endif /* HAVE_VXBOOT */
 
     /*
      * Get network configuration from PPCBUG.

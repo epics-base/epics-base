@@ -1144,7 +1144,7 @@ POSIX_Init ( void *argument __attribute__((unused)))
          * proceeding to NTP and NFS, analogous to the DHCP event wait. */
         if (route_sock >= 0) {
             char ifnamebuf[IF_NAMESIZE];
-            char *ifname = if_indextoname(1, ifnamebuf);
+            char *ifname = env_ifname ? env_ifname : if_indextoname(1, ifnamebuf);
             if (ifname != NULL)
                 wait_for_link_up(route_sock, ifname, 30);
             close(route_sock);

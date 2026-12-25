@@ -312,7 +312,7 @@ MAIN(epicsCalcTest)
                  m=13.0, n=14.0, o=15.0, p=16.0, q=17.0, r=18.0,
                  s=19.0, t=20.0, u=21.0;
 
-    testPlan(687);
+    testPlan(690);
 
     /* LITERAL_OPERAND elements */
     testExpr(0);
@@ -1045,6 +1045,26 @@ MAIN(epicsCalcTest)
     testUInt32Calc("a:=0x55555555; a >> 8", 0x00555555u);
     testUInt32Calc("a:=0x55555555; a >>> 8", 0x00555555u);
     testUInt32Calc("a:=0x55555555; a << 8", 0x55555500u);
+
+    // Test for postfix() translation-stack overflow fixed by PR #947.
+    {
+        char expr[320];
+
+        memset(expr, '-', 220);
+        expr[220] = '1';
+        expr[221] = '\0';
+        testCalc(expr, 1.0);           /* even number of unary '-' => +1 */
+
+        expr[219] = '1';
+        expr[220] = '\0';
+        testCalc(expr, -1.0);          /* odd number of unary '-' => -1 */
+
+        memset(expr, '(', 150);
+        expr[150] = '1';
+        memset(expr + 151, ')', 150);
+        expr[301] = '\0';
+        testCalc(expr, 1.0);           /* 150 levels of nested parens */
+    }
 
     // Test proper conversion of double values (+ 0.1 enforces double literal)
     // when used as inputs to the bitwise operations.

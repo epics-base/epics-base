@@ -146,9 +146,6 @@ void dbContext::callStateNotify ( struct dbChannel * dbch,
         const struct db_field_log * pfl,
         cacStateNotify & notifyIn )
 {
-    long realcount = (count==0)?dbChannelElements(dbch):count;
-    unsigned long size = dbr_size_n ( type, realcount );
-
     if ( type > INT_MAX ) {
         epicsGuard < epicsMutex > guard ( this->mutex );
         notifyIn.exception ( guard, ECA_BADTYPE,
@@ -164,6 +161,9 @@ void dbContext::callStateNotify ( struct dbChannel * dbch,
             type, count);
         return;
     }
+
+    long realcount = (count==0) ? dbChannelElements(dbch) : count;
+    unsigned long size = dbr_size_n ( type, realcount );
 
     // no need to lock this because state notify is
     // called from only one event queue consumer thread

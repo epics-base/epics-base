@@ -117,6 +117,12 @@ testHarness_SRCS += dbCaStatsTest.c
 TESTS += dbCaStatsTest
 TESTFILES += ../dbCaStats.db
 
+# Uses network sockets on the loopback interface, so host only
+TESTPROD_HOST += rsrvSearchPortTest
+rsrvSearchPortTest_SRCS += rsrvSearchPortTest.c
+rsrvSearchPortTest_SRCS += dbTestIoc_registerRecordDeviceDriver.cpp
+TESTS += rsrvSearchPortTest
+
 TESTPROD_HOST += casmatchTest
 casmatchTest_SRCS += casmatchTest.c
 casmatchTest_SRCS += dbTestIoc_registerRecordDeviceDriver.cpp

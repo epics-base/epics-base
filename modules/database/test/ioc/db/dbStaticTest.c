@@ -345,7 +345,7 @@ MAIN(dbStaticTest)
     char *ldirDup;
     FILE *fp = NULL;
 
-    testPlan(350);
+    testPlan(351);
     testdbPrepare();
 
     testdbReadDatabase("dbTestIoc.dbd", NULL, NULL);
@@ -376,6 +376,9 @@ MAIN(dbStaticTest)
 
     testReadDatabase("dbStaticTestAlias1.db", 1);
     testReadDatabase("dbStaticTestAlias2.db", 1);
+
+    /* File ends before the closing brace of a record */
+    testReadDatabase("dbStaticTestTruncated.db", 1);
 
     /* Test re-defining aliases */
     testReadDatabase("dbStaticTestAliasAgain1.db", 0);

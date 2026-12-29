@@ -374,11 +374,14 @@ static int yyerror(char *str)
     else
         fprintf(stderr, ERL_ERROR ": ");
     if (!yyFailed) {    /* Only print this stuff once */
-        fprintf(stderr, " at or before '%s'", yytext);
+        if (yychar == 0)    /* yytext is not valid at the end of input */
+            fprintf(stderr, " at end of file");
+        else
+            fprintf(stderr, " at or before '%s'", yytext);
         dbIncludePrint();
         yyFailed = TRUE;
     }
-    fprintf(stderr, "\n %d | %s\n", pinputFileNow ? pinputFileNow->line_num : -1, my_buffer);
+    fprintf(stderr, "\n %d | %s\n", pinputFileNow->line_num, my_buffer);
     return(0);
 }
 static long pvt_yy_parse(void)

@@ -204,6 +204,7 @@ TESTFILES += ../dbStaticTestAliasAgain3.db
 TESTFILES += ../dbStaticTestAliasAgainError1.db
 TESTFILES += ../dbStaticTestAliasAgainError2.db
 TESTFILES += ../dbStaticTestRemove.db
+TESTFILES += ../dbStaticTestTruncated.db
 TESTS += dbStaticTest
 
 TESTPROD_HOST += dbCompleteRecordTest

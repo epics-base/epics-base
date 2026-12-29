@@ -390,6 +390,9 @@ static int db_yyinput(char *buf, int max_size)
                 fgetsRtn = fgets(my_buffer,MY_BUFFER_SIZE,pinputFileNow->fp);
             }
             if(fgetsRtn) break;
+            /* Keep the outermost file for yyerror() to report,
+             * freeInputFileList() will close it */
+            if(!ellPrevious(&pinputFileNow->node)) return(0);
             if(fclose(pinputFileNow->fp))
                 fprintf(stderr, ERL_WARNING
                     ": Error closing file '%s': %s\n",
@@ -398,7 +401,6 @@ static int db_yyinput(char *buf, int max_size)
             ellDelete(&inputFileList,(ELLNODE *)pinputFileNow);
             free(pinputFileNow);
             pinputFileNow = (inputFile *)ellLast(&inputFileList);
-            if(!pinputFileNow) return(0);
         }
         if(dbStaticDebug) fprintf(stderr,"%s",my_buffer);
         pinputFileNow->line_num++;

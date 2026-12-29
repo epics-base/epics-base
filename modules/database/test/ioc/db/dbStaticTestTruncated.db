@@ -1,0 +1,3 @@
+# ERROR: file ends inside the record body
+record(x, "testtruncated") {
+    field(DESC, "test")

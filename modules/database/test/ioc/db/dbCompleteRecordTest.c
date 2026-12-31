@@ -5,7 +5,7 @@
 \*************************************************************************/
 
 /* Tests for dbCompleteRecord(), the IOC shell tab-completion helper
- * for record name arguments.
+ * for record name and record.FIELD name arguments.
  */
 
 #include <stdarg.h>
@@ -78,11 +78,40 @@ static void testComplete(const char *word, const char *subst, ...)
     freeMatches(m);
 }
 
+/* Check every alternative offered for 'word' is a valid "rec.FIELD" */
+static void testAllFields(const char *word, const char *recname)
+{
+    char **m = dbCompleteRecord(word);
+    char **p;
+    size_t n = 0u;
+    int ok = 1;
+    DBENTRY ent;
+
+    if(!testOk(m && m[0] && m[1], "'%s' offers multiple fields", word)) {
+        freeMatches(m);
+        return;
+    }
+
+    dbInitEntry(pdbbase, &ent);
+    for(p = m+1; *p; p++, n++) {
+        size_t rlen = strlen(recname);
+        if(strncmp(*p, recname, rlen)!=0 || (*p)[rlen]!='.' ||
+           dbFindRecord(&ent, recname) || dbFindField(&ent, *p + rlen + 1)) {
+            testDiag("  bad suggestion '%s'", *p);
+            ok = 0;
+        }
+    }
+    dbFinishEntry(&ent);
+    testOk(ok, "all %u suggestions for '%s' are fields of %s",
+           (unsigned)n, word, recname);
+    freeMatches(m);
+}
+
 void dbTestIoc_registerRecordDeviceDriver(struct dbBase *);
 
 MAIN(dbCompleteRecordTest)
 {
-    testPlan(13);
+    testPlan(46);
     testdbPrepare();
 
     testDiag("No database loaded yet");
@@ -96,14 +125,37 @@ MAIN(dbCompleteRecordTest)
 
     testDiag("Record name completion");
     testComplete("CA", "CA_TESTS:",
-                 "CA_TESTS:DONE", "CA_TESTS:LONG", "CA_TESTS:SEQ", NULL);
+                 "CA_TESTS:ALS", "CA_TESTS:DONE", "CA_TESTS:LONG", "CA_TESTS:SEQ", NULL);
     testComplete("CA_TESTS:S", "CA_TESTS:SEQ", "CA_TESTS:SEQ", NULL);
     testComplete("CA_TESTS:", "CA_TESTS:",
-                 "CA_TESTS:DONE", "CA_TESTS:LONG", "CA_TESTS:SEQ", NULL);
+                 "CA_TESTS:ALS", "CA_TESTS:DONE", "CA_TESTS:LONG", "CA_TESTS:SEQ", NULL);
 
     testDiag("No record matches");
     testComplete("NOSUCH", NULL);
     testComplete("CA_TESTS:X", NULL);
+
+    testDiag("Record name completion of aliases");
+    testComplete("ALIAS:", "ALIAS:SEQ", "ALIAS:SEQ", NULL);
+    testComplete("CA_TESTS:A", "CA_TESTS:ALS", "CA_TESTS:ALS", NULL);
+
+    testDiag("Field name completion");
+    testAllFields("CA_TESTS:SEQ.", "CA_TESTS:SEQ");
+    testComplete("CA_TESTS:SEQ.F", "CA_TESTS:SEQ.F",
+                 "CA_TESTS:SEQ.F32", "CA_TESTS:SEQ.F64", "CA_TESTS:SEQ.FLNK", NULL);
+    testComplete("CA_TESTS:SEQ.OT", "CA_TESTS:SEQ.OTST", "CA_TESTS:SEQ.OTST", NULL);
+    testComplete("CA_TESTS:SEQ.OTST", "CA_TESTS:SEQ.OTST", "CA_TESTS:SEQ.OTST", NULL);
+    testComplete("CA_TESTS:SEQ.DES", "CA_TESTS:SEQ.DESC", "CA_TESTS:SEQ.DESC", NULL);
+    testComplete("CA_TESTS:SEQ.VA", "CA_TESTS:SEQ.VAL", "CA_TESTS:SEQ.VAL", NULL);
+
+    testDiag("Field name completion through aliases");
+    testComplete("ALIAS:SEQ.OT", "ALIAS:SEQ.OTST", "ALIAS:SEQ.OTST", NULL);
+    testComplete("CA_TESTS:ALS.DES", "CA_TESTS:ALS.DESC", "CA_TESTS:ALS.DESC", NULL);
+
+    testDiag("No field matches");
+    testComplete("CA_TESTS:SEQ.ZZZ", NULL);
+    testComplete("CA_TESTS:SE.V", NULL);
+    testComplete("NOSUCH.V", NULL);
+    testComplete(".V", NULL);
 
     testdbCleanup();
 

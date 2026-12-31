@@ -142,6 +142,11 @@ epicsThreadHooksTest_SRCS += epicsThreadHooksTest.c
 testHarness_SRCS += epicsThreadHooksTest.c
 TESTS += epicsThreadHooksTest
 
+TESTPROD_HOST += epicsThreadPublishTest
+epicsThreadPublishTest_SRCS += epicsThreadPublishTest.c
+testHarness_SRCS += epicsThreadPublishTest.c
+TESTS += epicsThreadPublishTest
+
 TESTPROD_HOST += epicsThreadPoolTest
 epicsThreadPoolTest_SRCS += epicsThreadPoolTest.c
 testHarness_SRCS += epicsThreadPoolTest.c

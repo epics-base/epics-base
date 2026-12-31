@@ -66,6 +66,9 @@ LIBCOM_API size_t
 LIBCOM_API size_t
     cvtUInt64ToHexString(epicsUInt64 val, char *pdest);
 
+/* biggest possible buffer required for any conversion */
+#define CVT_SCRATCH_SIZE sizeof("-1.23456789012345678e+123")
+
 /* Support the original names */
 
 #define cvtCharToString(val, str) cvtInt32ToString(val, str)

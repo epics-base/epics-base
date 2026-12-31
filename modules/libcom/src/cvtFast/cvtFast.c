@@ -20,6 +20,7 @@
 #include "cvtFast.h"
 #include "epicsMath.h"
 #include "epicsStdio.h"
+#include "errlog.h"
 
 /*
  * These routines convert numbers up to +/- 10,000,000.
@@ -255,269 +256,114 @@ int cvtDoubleToCompactString(double val, char *pdest, epicsUInt16 precision)
 /* Integer conversion primitives */
 
 static size_t
-    UInt32ToDec(epicsUInt32 val, char *pdest)
+    copyConvertedIntTypeToBuffer(char *pdest, size_t dsize, const char *pos, size_t len)
 {
-    int i;
-    char digit[10];
-    size_t len;
-
-    for (i = 0; val; i++) {
-        epicsUInt32 tenth = val / 10;
-
-        digit[i] = val - tenth * 10 + '0';
-        val = tenth;
+    if (dsize == 0)
+        return 0;
+    if (len >= dsize) {
+        len = dsize - 1;
+        errlogPrintf("cvtFast: destination buffer too small, "
+            "truncating output\n");
     }
-    len = i;
-
-    while (i > 0)
-        *pdest++ = digit[--i];
-
-    *pdest = 0;
+    memcpy(pdest, pos, len);
+    pdest[len] = 0;
     return len;
 }
 
 static size_t
-    UInt32ToBase(epicsUInt32 val, char *pdest, int base)
+    cvtIntTypeToString(char *pdest, size_t dsize, epicsUInt64 mag,
+        int isNegative, unsigned base, const char *prefix)
 {
-    int i;
-    char digit, digits[32];
-    size_t len;
+    static const char digits[] = "0123456789abcdef";
+    char scratch[CVT_SCRATCH_SIZE];
+    char *end = scratch + sizeof(scratch);
+    char *pos = end;
+    size_t len = strnlen(prefix, CVT_SCRATCH_SIZE);
 
-    for (i = 0; val; i++) {
-        epicsUInt32 tenth = val / base;
-
-        digit = val - tenth * base;
-        digits[i] = digit < 10 ? digit + '0' : digit - 10 + 'a';
-        val = tenth;
-    }
-    len = i;
-
-    while (i > 0)
-        *pdest++ = digits[--i];
-
-    *pdest = 0;
-    return len;
-}
-
-static size_t
-    UInt64ToDec(epicsUInt64 val, char *pdest)
-{
-    int i;
-    char digit[20];
-    size_t len;
-
-    for (i = 0; val; i++) {
-        epicsUInt64 tenth = val / 10;
-
-        digit[i] = val - tenth * 10 + '0';
-        val = tenth;
+    if (mag == 0) {
+        *--pos = '0';
+        pos -= len;
+        memcpy(pos, prefix, len);
+        return copyConvertedIntTypeToBuffer(pdest, dsize, pos, end - pos);
     }
 
-    len = i;
-    while (i > 0)
-        *pdest++ = digit[--i];
+    do
+    {
+        *--pos = digits[mag % base];
+        mag /= base;
+    } while (mag);
 
-    *pdest = 0;
-    return len;
+    pos -= len;
+    memcpy(pos, prefix, len);
+
+    if (isNegative)
+        *--pos = '-';
+
+    len = end - pos;
+    if (len > dsize)
+        len = dsize;
+    memcpy(pdest, pos, len);
+    if (len < dsize)
+        pdest[len] = 0;
+
+    return copyConvertedIntTypeToBuffer(pdest, dsize, pos, end - pos);
 }
-
-static size_t
-    UInt64ToBase(epicsUInt64 val, char *pdest, int base)
-{
-    int i;
-    char digit, digits[64];
-    size_t len;
-
-    for (i = 0; val; i++) {
-        epicsUInt64 tenth = val / base;
-
-        digit = val - tenth * base;
-        digits[i] = digit < 10 ? digit + '0' : digit - 10 + 'a';
-        val = tenth;
-    }
-    len = i;
-
-    while (i > 0)
-        *pdest++ = digits[--i];
-
-    *pdest = 0;
-    return len;
-}
-
 
 /* Integer conversion routines */
 
 size_t
     cvtUInt32ToString(epicsUInt32 val, char *pdest)
 {
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 1;
-    }
-
-    return UInt32ToDec(val, pdest);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, val, 0, 10, "");
 }
 
 size_t
     cvtInt32ToString(epicsInt32 val, char *pdest)
 {
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 1;
-    }
-
-    if (val > 0)
-        return UInt32ToDec(val, pdest);
-
-    if (val == -0x80000000) {
-        strcpy(pdest, "-2147483648");
-        return strlen(pdest);
-    }
-
-    *pdest++ = '-';
-    return 1 + UInt32ToDec(-val, pdest);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, (val<0 ? -(epicsUInt64)val : (epicsUInt64)val), val < 0, 10, "");
 }
 
 
 size_t
     cvtUInt64ToString(epicsUInt64 val, char *pdest)
 {
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 1;
-    }
-
-    return UInt64ToDec(val, pdest);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, val, 0, 10, "");
 }
 
 size_t
     cvtInt64ToString(epicsInt64 val, char *pdest)
 {
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 1;
-    }
-
-    if (val > 0)
-        return UInt64ToDec(val, pdest);
-
-    if (val == -0x8000000000000000LL) {
-        strcpy(pdest, "-9223372036854775808");
-        return strlen(pdest);
-    }
-
-    *pdest++ = '-';
-    return 1 + UInt64ToDec(-val, pdest);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, (val<0 ? -(epicsUInt64)val : (epicsUInt64)val), val < 0, 10, "");
 }
 
 
 size_t
     cvtInt32ToHexString(epicsInt32 val, char *pdest)
 {
-    if (val < 0)
-        *pdest++ = '-';
-
-    *pdest++ = '0';
-    *pdest++ = 'x';
-
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 3;
-    }
-
-    if (val > 0)
-        return 2 + UInt32ToBase(val, pdest, 16);
-
-    if (val == -0x80000000) {
-        strcpy(pdest, "80000000");
-        return 11;
-    }
-
-    return 3 + UInt32ToBase(-val, pdest, 16);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, (val<0 ? -(epicsUInt64)val : (epicsUInt64)val), val < 0, 16, "0x");
 }
 
 size_t
     cvtUInt32ToHexString(epicsUInt32 val, char *pdest)
 {
-    *pdest++ = '0';
-    *pdest++ = 'x';
-
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 3;
-    }
-
-    return 2 + UInt32ToBase(val, pdest, 16);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, val, 0, 16, "0x");
 }
 
 size_t
     cvtInt32ToOctalString(epicsInt32 val, char *pdest)
 {
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 1;
-    }
-
-    if (val > 0) {
-        *pdest++ = '0';
-        return 1 + UInt32ToBase(val, pdest, 8);
-    }
-
-    if (val == -0x80000000) {
-        strcpy(pdest, "-020000000000");
-        return strlen(pdest);
-    }
-
-    *pdest++ = '-';
-    *pdest++ = '0';
-    return 2 + UInt32ToBase(-val, pdest, 8);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, (val<0 ? -(epicsUInt64)val : (epicsUInt64)val), val < 0, 8, "0");
 }
 
 size_t
     cvtInt64ToHexString(epicsInt64 val, char *pdest)
 {
-    if (val < 0)
-        *pdest++ = '-';
-
-    *pdest++ = '0';
-    *pdest++ = 'x';
-
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 3;
-    }
-
-    if (val > 0)
-        return 2 + UInt64ToBase(val, pdest, 16);
-
-    if (val == -0x8000000000000000LL) {
-        strcpy(pdest, "8000000000000000");
-        return 19;
-    }
-
-    return 3 + UInt64ToBase(-val, pdest, 16);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, (val<0 ? -(epicsUInt64)val : (epicsUInt64)val), val < 0, 16, "0x");
 }
 
 size_t
     cvtUInt64ToHexString(epicsUInt64 val, char *pdest)
 {
-    *pdest++ = '0';
-    *pdest++ = 'x';
-
-    if (val == 0) {
-        *pdest++ = '0';
-        *pdest = 0;
-        return 3;
-    }
-
-    return 2 + UInt64ToBase(val, pdest, 16);
+    return cvtIntTypeToString(pdest, CVT_SCRATCH_SIZE, val, 0, 16, "0x");
 }
 

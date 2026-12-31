@@ -1,2 +1,21 @@
-record(x, x) {}
-
+record(x, x) {
+    info(TEST, "some short string")
+    info(aLongString, "This is a quite long string that does not fit into the 40 char limites of the DBF_STRING type")
+    info(OnTheEdge, "123456789012345678901234567890123456789")
+    info(OverTheEdge, "1234567890123456789012345678901234567890")
+    info(Q:group, {
+        "groupPV":{
+            "X":{
+                +channel:"VAL",
+                +trigger:"*",
+                +putorder:12345
+            },
+            "": {
+                +type:"meta",
+                +channel:"VAL"
+            }
+        }
+    })
+    info(autosaveFields_pass0, "VAL UDF DESC")
+    info(MuchTooLongInfoFieldNameExceedingOurImplementationLimits, "Surprize")
+}

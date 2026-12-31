@@ -192,26 +192,17 @@ static void channelRegisterPost(dbChannel *chan, void *pvt,
     chPostEventFunc **cb_out, void **arg_out, db_field_log *probe)
 {
     myStruct *my = (myStruct*) pvt;
-    long start = my->start;
-    long end = my->end;
     long max = 0;
-    long nSource = probe->no_elements;
-    long nAlloc;
 
     if (probe->no_elements <= 1) return;    /* array data only */
 
-    /* The probe has the number of elements for a full array.  After another
-     * arr filter, a shorter array may give more elements than that, but never
-     * more than the field can hold.
+    /* Clients and later filters use this as the upper limit, so it must cover
+     * arrays of any length, not just a full one.
      */
-    if (nSource < dbChannelElements(chan))
-        nSource = dbChannelElements(chan);
-    nAlloc = maxTargetElements(my->start, my->incr, my->end, nSource);
-
-    max = wrapArrayIndices(&start, my->incr, &end, probe->no_elements);
-    if (nAlloc) {
+    max = maxTargetElements(my->start, my->incr, my->end, probe->no_elements);
+    if (max) {
         if (!my->arrayFreeList)
-            freeListInitPvt(&my->arrayFreeList, nAlloc * probe->field_size, 2);
+            freeListInitPvt(&my->arrayFreeList, max * probe->field_size, 2);
         if (!my->arrayFreeList) return;
     }
     probe->no_elements = my->no_elements = max;

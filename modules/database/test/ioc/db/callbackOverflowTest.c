@@ -1,0 +1,120 @@
+/*************************************************************************\
+* SPDX-License-Identifier: EPICS
+* EPICS BASE is distributed subject to a Software License Agreement found
+* in file LICENSE that is included with this distribution.
+\*************************************************************************/
+
+/* A queue of QSIZE entries with its one worker held inside a callback
+ * accepts QSIZE more requests, the last one in the entry of the held
+ * callback, and refuses the next with S_db_bufFull. The first refusal
+ * is counted in numOverflow and reported, the ones after it are not
+ * until the worker returns entries. numUsed reaches QSIZE and returns
+ * to 0 once the worker has run everything and gone idle.
+ */
+
+#include <stdlib.h>
+
+#include "callback.h"
+#include "dbAccessDefs.h"
+#include "epicsAtomic.h"
+#include "epicsEvent.h"
+#include "epicsThread.h"
+#include "epicsUnitTest.h"
+#include "testMain.h"
+
+#define QSIZE 4
+
+static epicsEventId holdStarted, holdRelease, shortDone;
+static epicsCallback holdCb, shortCb[QSIZE], oneMore;
+static int nShortRun;
+
+static void holdCallback(epicsCallback *pcb)
+{
+    epicsEventMustTrigger(holdStarted);
+    epicsEventMustWait(holdRelease);
+}
+
+static void shortCallback(epicsCallback *pcb)
+{
+    if (epicsAtomicIncrIntT(&nShortRun) == QSIZE)
+        epicsEventMustTrigger(shortDone);
+}
+
+static int waitUsed(int want)
+{
+    callbackQueueStats st;
+    int i;
+
+    for (i = 0; i < 500; i++) {
+        callbackQueueStatus(0, &st);
+        if (st.numUsed[priorityLow] == want) return 1;
+        epicsThreadSleep(0.01);
+    }
+    return 0;
+}
+
+MAIN(callbackOverflowTest)
+{
+    callbackQueueStats st;
+    int i, n;
+
+    testPlan(12);
+
+    callbackSetQueueSize(QSIZE);
+    callbackInit();
+
+    holdStarted = epicsEventMustCreate(epicsEventEmpty);
+    holdRelease = epicsEventMustCreate(epicsEventEmpty);
+    shortDone = epicsEventMustCreate(epicsEventEmpty);
+    callbackSetCallback(holdCallback, &holdCb);
+    callbackSetPriority(priorityLow, &holdCb);
+    for (i = 0; i < QSIZE; i++) {
+        callbackSetCallback(shortCallback, &shortCb[i]);
+        callbackSetPriority(priorityLow, &shortCb[i]);
+    }
+    callbackSetCallback(shortCallback, &oneMore);
+    callbackSetPriority(priorityLow, &oneMore);
+
+    callbackRequest(&holdCb);
+    epicsEventMustWait(holdStarted);
+
+    n = 0;
+    for (i = 0; i < QSIZE; i++)
+        if (callbackRequest(&shortCb[i]) == 0) n++;
+    testOk(n == QSIZE, "%d of %d requests behind the held worker accepted", n, QSIZE);
+    testOk(callbackRequest(&oneMore) == S_db_bufFull, "request %d refused with S_db_bufFull", QSIZE + 2);
+
+    callbackQueueStatus(0, &st);
+    testOk(st.size == QSIZE, "size %d", st.size);
+    testOk(st.numUsed[priorityLow] == QSIZE, "numUsed %d while full", st.numUsed[priorityLow]);
+    testOk(st.maxUsed[priorityLow] == QSIZE, "maxUsed %d", st.maxUsed[priorityLow]);
+    testOk(st.numOverflow[priorityLow] == 1, "numOverflow %d", st.numOverflow[priorityLow]);
+    testOk(st.numUsed[priorityMedium] == 0 && st.numUsed[priorityHigh] == 0,
+        "other priorities unused");
+
+    testOk(callbackRequest(&oneMore) == S_db_bufFull, "request %d refused too", QSIZE + 3);
+    callbackQueueStatus(0, &st);
+    testOk(st.numOverflow[priorityLow] == 1, "numOverflow still %d", st.numOverflow[priorityLow]);
+
+    epicsEventMustTrigger(holdRelease);
+    n = epicsEventWaitWithTimeout(shortDone, 5.0) == epicsEventOK;
+    testOk(n, "%d short callbacks ran", epicsAtomicGetIntT(&nShortRun));
+    testOk(waitUsed(0), "numUsed back to 0 once the worker is idle");
+
+    callbackQueueStatus(1, &st);
+    callbackQueueStatus(0, &st);
+    testOk(st.maxUsed[priorityLow] == 0 && st.numOverflow[priorityLow] == 1,
+        "reset clears maxUsed (%d) and keeps numOverflow (%d)",
+        st.maxUsed[priorityLow], st.numOverflow[priorityLow]);
+
+    callbackStop();
+    callbackCleanup();
+    /* callbackCleanup() keeps the size: back to the default for the
+     * tests that follow in the harness */
+    callbackSetQueueSize(2000);
+    epicsEventDestroy(holdStarted);
+    epicsEventDestroy(holdRelease);
+    epicsEventDestroy(shortDone);
+
+    return testDone();
+}

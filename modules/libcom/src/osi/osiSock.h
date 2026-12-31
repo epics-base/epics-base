@@ -271,8 +271,9 @@ LIBCOM_API int epicsStdCall hostToIPAddr
 /*!
  * \brief attach to BSD socket library
 
- * Attach to the BSD socket library in preparation for using sockets.  If the OS
- * does not require attaching to the socket library, this function does nothing.
+ * Call this function before using the socket API, including on systems whose
+ * native socket library requires no startup. Keep the attachment until the
+ * sockets that depend on it have been closed, then call osiSockRelease().
  *
  * \return true on success, false on error.
  */
@@ -281,9 +282,8 @@ LIBCOM_API int epicsStdCall osiSockAttach (void); /* returns T if success, else 
 /*!
  * \brief release BSD socket library
  *
- * Release the BSD socket library if the OS requires it.  For platforms that do
- * not require attaching and releasing to use the socket library, this function
- * does nothing.
+ * Release one successful osiSockAttach() after closing the sockets that
+ * depend on that attachment.
  */
 LIBCOM_API void epicsStdCall osiSockRelease (void);
 

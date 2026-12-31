@@ -40,7 +40,7 @@ while (<$VARS>) {
     if (m/^EPICS_REVISION\s*=\s*(\d+)/)             { $rev = $1; }
     if (m/^EPICS_MODIFICATION\s*=\s*(\d+)/)         { $mod = $1; }
     if (m/^EPICS_PATCH_LEVEL\s*=\s*(\d+)/)          { $patch = $1; }
-    if (m/^EPICS_DEV_SNAPSHOT\s*=\s*([-\w]*)/)      { $snapshot = $1; }
+    if (m/^EPICS_DEV_SNAPSHOT\s*=\s*([-~\w]*)/)     { $snapshot = $1; }
 }
 close $VARS;
 

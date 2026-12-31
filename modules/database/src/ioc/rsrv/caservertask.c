@@ -497,7 +497,14 @@ void rsrv_init (void)
         ca_server_port = envGetInetPortConfigParam ( &EPICS_CA_SERVER_PORT,
             (unsigned short) CA_SERVER_PORT );
     }
-    ca_udp_port = ca_server_port;
+    /* The UDP name search port defaults to the TCP server port */
+    if ( envGetConfigParamPtr ( &EPICS_CAS_SEARCH_PORT ) ) {
+        ca_udp_port = envGetInetPortConfigParam ( &EPICS_CAS_SEARCH_PORT,
+            ca_server_port );
+    }
+    else {
+        ca_udp_port = ca_server_port;
+    }
 
     if (envGetConfigParamPtr(&EPICS_CAS_BEACON_PORT)) {
         ca_beacon_port = envGetInetPortConfigParam (&EPICS_CAS_BEACON_PORT,

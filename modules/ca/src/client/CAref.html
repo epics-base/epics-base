@@ -795,6 +795,11 @@ applications.</p>
       <td>EPICS_CA_SERVER_PORT</td>
     </tr>
     <tr>
+      <td>EPICS_CAS_SEARCH_PORT</td>
+      <td>i &gt; 5000</td>
+      <td>EPICS_CAS_SERVER_PORT</td>
+    </tr>
+    <tr>
       <td>EPICS_CAS_AUTO_BEACON_ADDR_LIST</td>
       <td>{YES, NO}</td>
       <td>EPICS_CA_AUTO_ADDR_LIST</td>
@@ -835,6 +840,19 @@ environment variable determines the server's port number. Two servers can share
 the same UDP port number on the same machine, but there are restrictions - see
 a <a href="#Unicast">discussion of unicast addresses and two servers sharing
 the same UDP port on the same host</a>.</p>
+
+<p>The server normally uses the same port number for both its TCP listener and
+the UDP socket on which it receives name search requests. If
+EPICS_CAS_SEARCH_PORT is specified the server receives search requests on that
+UDP port instead, and keeps using the port number above for its TCP listener.
+The server's search replies and beacons tell clients which TCP port to connect
+to, so clients only need EPICS_CA_SERVER_PORT to match the server's UDP search
+port. This allows several servers on the same host to share the UDP search port
+(normally 5064) while each listens on a fixed TCP port, which makes it easier
+to write firewall rules. Each such server must be given a different
+EPICS_CAS_SERVER_PORT; if the TCP port is already in use the server falls back
+to a port number chosen by the operating system, as before, and prints a
+warning.</p>
 
 <h4>Server Beacons</h4>
 

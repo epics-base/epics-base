@@ -91,6 +91,44 @@ static long wrapArrayIndices(long *start, const long increment, long *end,
         return 0;
 }
 
+/*
+ * Largest number of elements that the filter can select from any array with
+ * up to no_elements elements.
+ *
+ * This can be more than what is selected from a full array: indices that count
+ * from the end move with the current length, so e.g. [-10:8] selects 3 elements
+ * from an array of 16, but 9 elements from an array of 9.
+ */
+static long maxTargetElements(const long start, const long increment,
+    const long end, const long no_elements)
+{
+    long first = start;
+    long last = end;
+    long length = no_elements;
+    long nFull = wrapArrayIndices(&first, increment, &last, no_elements);
+    long nShort;
+
+    /* With a fixed start, the full array always gives the most elements */
+    if (start >= 0 || no_elements < 1)
+        return nFull;
+
+    if (end < 0) {
+        /* Both indices move together, until they are clipped to element 0 */
+        length = 1;
+    } else {
+        /* The longest array that is still selected from its first element
+         * to its last.  (Avoids overflows for extreme values.)
+         */
+        if (start > -length) length = -start;
+        if (end < length - 1) length = end + 1;
+    }
+    first = start;
+    last = end;
+    nShort = wrapArrayIndices(&first, increment, &last, length);
+
+    return nShort > nFull ? nShort : nFull;
+}
+
 static db_field_log* filter(void* pvt, dbChannel *chan, db_field_log *pfl)
 {
     myStruct *my = (myStruct*) pvt;
@@ -109,7 +147,16 @@ static db_field_log* filter(void* pvt, dbChannel *chan, db_field_log *pfl)
         break;
 
     case dbfl_type_ref:
-        must_lock = !pfl->dtor;
+        /* Links (as long strings) are not arrays of characters in the record.
+         * dbGet() creates the string and never uses a copy.
+         */
+        if (pfl->field_type >= DBF_INLINK && pfl->field_type <= DBF_FWDLINK)
+            break;
+
+        /* No elements left from a previous filter also counts as a copy: don't
+         * go back to the record in that case.
+         */
+        must_lock = !dbfl_has_copy(pfl);
         if (must_lock) {
             dbScanLock(dbChannelRecord(chan));
             dbChannelGetArrayInfo(chan, &pSource, &nSource, &offset);
@@ -118,15 +165,19 @@ static db_field_log* filter(void* pvt, dbChannel *chan, db_field_log *pfl)
         if (nTarget > 0) {
             /* copy the data */
             pTarget = freeListCalloc(my->arrayFreeList);
-            if (!pTarget) break;
-            /* must do the wrap-around with the original no_elements */
-            offset = (offset + start) % pfl->no_elements;
-            dbExtractArray(pSource, pTarget, pfl->field_size,
-                nTarget, pfl->no_elements, offset, my->incr);
-            if (pfl->dtor) pfl->dtor(pfl);
-            pfl->u.r.field = pTarget;
-            pfl->dtor = freeArray;
-            pfl->u.r.pvt = my->arrayFreeList;
+            if (pTarget) {
+                /* must do the wrap-around with the original no_elements */
+                offset = (offset + start) % pfl->no_elements;
+                dbExtractArray(pSource, pTarget, pfl->field_size,
+                    nTarget, pfl->no_elements, offset, my->incr);
+                if (pfl->dtor) pfl->dtor(pfl);
+                pfl->u.r.field = pTarget;
+                pfl->dtor = freeArray;
+                pfl->u.r.pvt = my->arrayFreeList;
+            } else {
+                /* out of memory: no data */
+                nTarget = 0;
+            }
         }
         /* adjust no_elements (even if zero elements remain) */
         pfl->no_elements = nTarget;
@@ -144,13 +195,23 @@ static void channelRegisterPost(dbChannel *chan, void *pvt,
     long start = my->start;
     long end = my->end;
     long max = 0;
+    long nSource = probe->no_elements;
+    long nAlloc;
 
     if (probe->no_elements <= 1) return;    /* array data only */
 
+    /* The probe has the number of elements for a full array.  After another
+     * arr filter, a shorter array may give more elements than that, but never
+     * more than the field can hold.
+     */
+    if (nSource < dbChannelElements(chan))
+        nSource = dbChannelElements(chan);
+    nAlloc = maxTargetElements(my->start, my->incr, my->end, nSource);
+
     max = wrapArrayIndices(&start, my->incr, &end, probe->no_elements);
-    if (max) {
+    if (nAlloc) {
         if (!my->arrayFreeList)
-            freeListInitPvt(&my->arrayFreeList, max * probe->field_size, 2);
+            freeListInitPvt(&my->arrayFreeList, nAlloc * probe->field_size, 2);
         if (!my->arrayFreeList) return;
     }
     probe->no_elements = my->no_elements = max;

@@ -140,8 +140,11 @@ static db_field_log* generate(void* pvt, dbChannel *chan, db_field_log *pfl) {
     epicsTimeGetCurrent(&now);
 
     /* If reference and not already copied,
-       must make a copy (to ensure coherence between time and data) */
-    if (pfl->type == dbfl_type_ref && !pfl->dtor) {
+       must make a copy (to ensure coherence between time and data).
+       Not for links (as long strings): these are not arrays of characters in
+       the record, dbGet() creates the string and never uses a copy. */
+    if (pfl->type == dbfl_type_ref && !pfl->dtor &&
+        !(pfl->field_type >= DBF_INLINK && pfl->field_type <= DBF_FWDLINK)) {
         void *pTarget = calloc(pfl->no_elements, pfl->field_size);
         void *pSource = pfl->u.r.field;
         if (pTarget) {

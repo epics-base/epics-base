@@ -1212,8 +1212,7 @@ bool tcpiiu::processIncoming (
             arrayElementCount newsize;
 
             if ( !this->cacRef.tcpLargeRecvBufFreeList ) {
-                // round size up to multiple of 4K
-                newsize = ((this->curMsg.m_postsize-1)|0xfff)+1;
+                newsize = this->curMsg.m_postsize;
 
                 if ( this->curDataMax <= MAX_TCP ) {
                     // small -> large

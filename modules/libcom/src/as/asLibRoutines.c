@@ -38,12 +38,18 @@ static epicsMutexId asLock;
 #define LOCK epicsMutexMustLock(asLock)
 #define UNLOCK epicsMutexUnlock(asLock)
 
-/*following must be global because asCa nneeds it*/
-ASBASE volatile *pasbase=NULL;
-static ASBASE *pasbasenew=NULL;
-int   asActive = FALSE;
+/* Globals also used in the IOC's asCa.c and asDbLib.c
+ * Invariants: Either
+ *   pasbase==NULL && !asActive
+ * or
+ *   pasbase!=NULL && asActive
+ * Guarded by asLock.
+ */
+ASBASE volatile *pasbase = NULL;
+int asActive = FALSE;
 
-static void         *freeListPvt = NULL;
+static ASBASE *pasbasenew = NULL;
+static void *freeListPvt = NULL;
 
 
 #define DEFAULT "DEFAULT"

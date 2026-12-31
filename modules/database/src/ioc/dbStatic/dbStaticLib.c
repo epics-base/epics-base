@@ -2592,14 +2592,19 @@ long dbPutString(DBENTRY *pdbentry,const char *pstring)
         ((char *)pfield)[pflddes->size-1] = 0;
 
         if((pflddes->special == SPC_CALC) && !stringHasMacro) {
-            char  rpcl[RPCL_LEN];
+            char *rpcl = malloc(INFIX_TO_POSTFIX_SIZE(pflddes->size));
             short err;
 
-            if (postfix(pstring,rpcl,&err)) {
+            if (!rpcl) {
+                status = S_dbLib_outMem;
+                errlogPrintf("Out of memory, CALC expression not checked\n");
+            }
+            else if (postfix(pstring, rpcl, &err)) {
                 status = S_dbLib_badField;
                 errlogPrintf("%s in CALC expression '%s'\n",
                               calcErrorStr(err), pstring);
             }
+            free(rpcl);
         }
         break;
 
@@ -2747,15 +2752,25 @@ char * dbVerify(DBENTRY *pdbentry, const char *pstring)
         }
 
         if (pflddes->special == SPC_CALC) {
-            char  rpcl[RPCL_LEN];
-            short err;
+            char *rpcl = malloc(INFIX_TO_POSTFIX_SIZE(pflddes->size));
 
-            status = postfix(pstring, rpcl, &err);
-            if (status)  {
-                sprintf(message,"%s in CALC expression '%s'",
-                        calcErrorStr(err), pstring);
-                return message;
+            if (!rpcl) {
+                message = "Out of memory, CALC expression not checked";
             }
+            else {
+                short err;
+
+                status = postfix(pstring, rpcl, &err);
+                if (status)  {
+                    sprintf(message, "%s in CALC expression '%s'",
+                            calcErrorStr(err), pstring);
+                }
+                else {
+                    message = NULL;
+                }
+            }
+            free(rpcl);
+            return message;
         }
 
         return NULL;

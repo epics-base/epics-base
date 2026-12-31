@@ -2548,17 +2548,22 @@ int camessage ( struct client *client )
          *    after receiving the full message
          */
         if ( msgsize > client->recv.maxstk ) {
+            if (client->proto==IPPROTO_UDP) {
+                // consume remaining in buffer.
+                client->recv.stk = client->recv.cnt;
+                // UDP message can not extend beyond one packet
+                status = RSRV_ERROR;
+                break;
+            }
             casExpandRecvBuffer ( client, msgsize );
             if ( msgsize > client->recv.maxstk ) {
-                if (client->proto==IPPROTO_TCP) {
-                    SEND_LOCK(client);
-                    send_err ( &msg, ECA_TOLARGE, client,
-                        "CAS: Server unable to load large request message. Max bytes=%lu",
-                        rsrvSizeofLargeBufTCP );
-                    SEND_UNLOCK(client);
-                    log_header ( "CAS: server unable to load large request message",
-                        client, &msg, nmsg );
-                }
+                SEND_LOCK(client);
+                send_err ( &msg, ECA_TOLARGE, client,
+                    "CAS: Server unable to load large request message. Max bytes=%lu",
+                    rsrvSizeofLargeBufTCP );
+                SEND_UNLOCK(client);
+                log_header ( "CAS: server unable to load large request message",
+                    client, &msg, nmsg );
                 assert ( client->recv.cnt <= client->recv.maxstk );
                 assert ( msgsize >= bytes_left );
                 client->recvBytesToDrain = msgsize - bytes_left;

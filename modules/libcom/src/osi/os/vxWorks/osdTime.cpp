@@ -19,7 +19,7 @@
 
 #define EPICS_EXPOSE_LIBCOM_MONOTONIC_PRIVATE
 #include "epicsTime.h"
-#include "osiNTPTime.h"
+#include "osiSNTPTime.h"
 #include "osiClockTime.h"
 #include "generalTimeSup.h"
 #include "envDefs.h"
@@ -104,7 +104,7 @@ static int timeRegister(void)
 
     if (useNTP) {
         // Start NTP first so it can be used to sync ClockTime
-        NTPTime_Init(100);
+        SNTPTime_Init(100);
         ClockTime_Init(CLOCKTIME_SYNC);
     }
     else {

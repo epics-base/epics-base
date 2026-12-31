@@ -6,6 +6,24 @@ This version of EPICS Base has not been released yet.
 
 <!-- Insert new items immediately below here ... -->
 
+### Fixes to the array channel filter
+
+The array filter now handles arrays that are not full correctly when the start
+index counts from the end (for example `wf.VAL[-10:8]`), and arrays with an
+offset that are not full.
+
+The element count that a channel with an array filter reports is now the largest
+number of elements that the filter can return for any length of the array.
+Before, it was the number for a full array, and clients that request this count
+did not get all selected elements when a shorter array gave more. For example,
+with `NELM` set to 16, `wf.VAL[-10:8]` now reports 9 elements instead of 3. When
+fewer elements are selected, clients that request the full count get zeros at
+the end, as they do for an array that is not full.
+
+This is the 3.15 version of the changes to the array filter in
+[PR #1072](https://github.com/epics-base/epics-base/pull/1072). Thanks to
+Ionavel for reporting the problem with arrays that are not full.
+
 ### Support for Apple M1/M2 (arm64) Processors
 
 Thanks to Jeong Han Lee this release comes with build support for Apple's new

@@ -37,78 +37,80 @@ jobs:
     env:
       CMP: ${{ matrix.cmp }}
       BCFG: ${{ matrix.configuration }}
-      WINE: ${{ matrix.wine }}
-      RTEMS: ${{ matrix.rtems }}
+      CI_CROSS_TARGETS: ${{ matrix.cross }}
       EXTRA: ${{ matrix.extra }}
     strategy:
       fail-fast: false
       matrix:
         # Job names also name artifacts, character limitations apply
         include:
-          - os: ubuntu-20.04
+          - name: "Ub-22 gcc"
+            os: ubuntu-22.04
             cmp: gcc
             configuration: default
-            wine: "64"
-            name: "Ub-20 gcc-9 + MinGW"
 
-          - os: ubuntu-20.04
-            cmp: gcc
-            configuration: static
-            wine: "64"
-            name: "Ub-20 gcc-9 + MinGW, static"
-
-          - os: ubuntu-20.04
+          - name: "Ub-22 gcc C++11, static"
+            os: ubuntu-22.04
             cmp: gcc
             configuration: static
             extra: "CMD_CXXFLAGS=-std=c++11"
-            name: "Ub-20 gcc-9 C++11, static"
 
-          - os: ubuntu-20.04
+          - name: "Ub-22 clang"
+            os: ubuntu-22.04
+            cmp: clang
+            configuration: default
+
+          - name: "Ub-22 clang C++11"
+            os: ubuntu-22.04
             cmp: clang
             configuration: default
             extra: "CMD_CXXFLAGS=-std=c++11"
-            name: "Ub-20 clang-10 C++11"
 
-          - os: ubuntu-20.04
-            cmp: gcc
-            configuration: default
-            rtems: "4.10"
-            name: "Ub-20 gcc-9 + RT-4.10"
-
-          - os: ubuntu-20.04
-            cmp: gcc
-            configuration: default
-            rtems: "4.9"
-            name: "Ub-20 gcc-9 + RT-4.9"
-
-          - os: ubuntu-20.04
-            cmp: gcc-8
-            utoolchain: true
-            configuration: default
-            name: "Ub-20 gcc-8"
-
-          - os: ubuntu-20.04
+          - name: "MacOS clang"
+            os: macos-latest
             cmp: clang
             configuration: default
-            name: "Ub-20 clang-10"
 
-          - os: macos-latest
-            cmp: clang
+          # Cross builds
+
+          - name: "Ub-22 gcc + MinGW"
+            os: ubuntu-22.04
+            cmp: gcc
             configuration: default
-            name: "MacOS clang-12"
+            cross: "windows-x64-mingw"
 
-          - os: windows-2019
-            cmp: vs2019
-            configuration: default
-            name: "Win2019 MSC-19"
-
-          - os: windows-2019
-            cmp: vs2019
+          - name: "Ub-22 gcc + MinGW, static"
+            os: ubuntu-22.04
+            cmp: gcc
             configuration: static
-            name: "Win2019 MSC-19, static"
+            cross: "windows-x64-mingw"
+
+          - name: "Ub-22 gcc + RT-4.9"
+            os: ubuntu-22.04
+            cmp: gcc
+            configuration: default
+            cross: "RTEMS-pc386@4.9"
+
+          - name: "Ub-22 gcc + RT-4.10"
+            os: ubuntu-22.04
+            cmp: gcc
+            configuration: default
+            cross: "RTEMS-pc386@4.10"
+
+          # Windows builds
+
+          - name: "Win-22 MSC-22"
+            os: windows-2022
+            cmp: vs2022
+            configuration: default
+
+          - name: "Win-22 MSC-22, static"
+            os: windows-2022
+            cmp: vs2022
+            configuration: static
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v6
       with:
         submodules: true
     - name: "apt-get install"
@@ -116,15 +118,6 @@ jobs:
         sudo apt-get update
         sudo apt-get -y install qemu-system-x86 g++-mingw-w64-x86-64 gdb
       if: runner.os == 'Linux'
-    - name: "apt-get install ${{ matrix.cmp }}"
-      run: |
-        export GCC_NAME="${{ matrix.cmp }}"
-        sudo apt-get update
-        sudo apt-get -y install software-properties-common
-        sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
-        sudo apt-get update
-        sudo apt-get -y install g++-${GCC_NAME#gcc-}
-      if: matrix.utoolchain
     - name: Prepare and compile dependencies
       run: python .ci/cue.py prepare
     - name: Build main module
@@ -133,7 +126,7 @@ jobs:
       run: python .ci/cue.py test
     - name: Upload tapfiles Artifact
       if: ${{ always() }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: tapfiles ${{ matrix.name }}
         path: '**/O.*/*.tap'

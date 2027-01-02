@@ -374,20 +374,40 @@ static void checkPartial(short dbr_type, const char *valname, const char *chain)
 static void checkExtremeIndices()
 {
     epicsInt32 ar[nelm] = {10,11,12,13,14,15,16,17,18,19};
+    static const epicsInt32 maxInt = 2147483647;
+    static const epicsInt32 minInt = -maxInt - 1;
+    static const struct {
+        epicsInt32 start, incr, end;
+        long first, count;
+    } tests[] = {
+        {minInt, 1, maxInt, 0, nelm},
+        {minInt, maxInt, maxInt, 0, 1},
+        {5, maxInt, maxInt, 5, 1},
+        {0, 1, minInt, 0, 1},
+        {maxInt, 1, maxInt, 0, 0},
+        {maxInt, 1, minInt, 0, 0}
+    };
     DBADDR valaddr;
 
     testHead("Extreme index values");
     (void) dbNameToAddr("x.VAL", &valaddr);
     (void) dbPutField(&valaddr, DBR_LONG, ar, nelm);
 
-    dbChannel *pch = dbChannelCreate("x.VAL{\"arr\":{\"s\":-2147483648,\"e\":2147483647}}");
-    if (!pch || dbChannelOpen(pch))
-        testAbort("can't open channel with extreme index values");
-    db_field_log *pfl = dbChannelRunPostChain(pch, db_create_read_log(pch));
-    testOk(pfl->no_elements == nelm && fl_equals_array(DBR_LONG, pfl, ar),
-           "all %ld elements selected (%ld)", nelm, pfl->no_elements);
-    db_delete_field_log(pfl);
-    dbChannelDelete(pch);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        char name[80];
+
+        epicsSnprintf(name, sizeof(name), "x.VAL{\"arr\":{\"s\":%ld,\"i\":%ld,\"e\":%ld}}",
+                      (long) tests[i].start, (long) tests[i].incr, (long) tests[i].end);
+        dbChannel *pch = dbChannelCreate(name);
+        if (!pch || dbChannelOpen(pch))
+            testAbort("can't open %s", name);
+        db_field_log *pfl = dbChannelRunPostChain(pch, db_create_read_log(pch));
+        testOk(pfl->no_elements == tests[i].count &&
+               fl_equals_array(DBR_LONG, pfl, ar + tests[i].first),
+               "%s selects %ld elements (%ld)", name, tests[i].count, pfl->no_elements);
+        db_delete_field_log(pfl);
+        dbChannelDelete(pch);
+    }
 }
 
 /* The offset can be behind the current length if the array is not full */
@@ -439,7 +459,7 @@ MAIN(arrTest)
     const chFilterPlugin *plug;
     char arr[] = "arr";
 
-    testPlan(1402 + 3 + 4 * 13 + 1 + 3 + 4 * 2);
+    testPlan(1402 + 3 + 4 * 13 + 6 + 3 + 4 * 2);
 
     /* Prepare the IOC */
 

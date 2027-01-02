@@ -13,3 +13,7 @@ record(arr, "z") {
     field(NELM, "10")
     field(FTVL, "STRING")
 }
+record(arr, "l") {
+    field(DESC, "test link field")
+    field(SDIS, "x.NELM")
+}

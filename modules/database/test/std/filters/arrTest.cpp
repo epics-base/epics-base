@@ -223,13 +223,18 @@ static void check(short dbr_type) {
     TEST1(10, 4, 1, "wrapped");
     dbChannelDelete(pch);
 
+/* Index of the last of 5 elements.  With only the left side from-end,
+ * [-8:6] selects up to 7 elements (from an array with 7 or 8 elements).
+ */
+#define MAX5(Left, Right) ((Left) < 0 && (Right) >= 0 ? 6 : 4)
+
 #define TEST5(Incr, Left, Right, Type) \
     testHead("Five %s elements from rec, increment " #Incr ", " Type " addressing", typname); \
     createAndOpen(valname, "{arr:{s:" #Left ",e:" #Right ",i:" #Incr "}}", \
                   "(" #Left ":" #Incr ":" #Right ")", &pch, 1); \
     testOk(pch->final_type == valaddr.field_type, \
            "final type unchanged (%d->%d)", valaddr.field_type, pch->final_type); \
-    testOk(pch->final_no_elements == 4 / Incr + 1, \
+    testOk(pch->final_no_elements == MAX5(Left, Right) / Incr + 1, \
            "final no_elements correct (%ld->%ld)", valaddr.no_elements, pch->final_no_elements); \
     TEST1(5, 0, Incr, "no offset"); \
     TEST1(5, 3, Incr, "from upper block"); \
@@ -266,7 +271,7 @@ static void check(short dbr_type) {
                   "(" #Left ":" #Incr ":" #Right ")", &pch, 2); \
     testOk(pch->final_type == valaddr.field_type, \
            "final type unchanged (%d->%d)", valaddr.field_type, pch->final_type); \
-    testOk(pch->final_no_elements == 4 / Incr + 1, \
+    testOk(pch->final_no_elements == MAX5(Left, Right) / Incr + 1, \
            "final no_elements correct (%ld->%ld)", valaddr.no_elements, pch->final_no_elements); \
     TEST1(5, 0, Incr, "no offset"); \
     dbChannelDelete(pch);
@@ -293,13 +298,149 @@ static void check(short dbr_type) {
     TEST5B(3, -8, -4, "both sides from-end");
 }
 
+/* Number of elements expected from [s:i:e] on an array 10, 11, 12, ... with
+ * n elements.  The values are written to expect.
+ */
+static long expected(long s, long i, long e, long n, epicsInt32 *expect)
+{
+    long count = 0;
+
+    if (s < 0) s = n + s < 0 ? 0 : n + s;
+    if (e < 0) e = n + e < 0 ? 0 : n + e;
+    for (long k = s; k <= e && k < n; k += i)
+        expect[count++] = 10 + k;
+    return count;
+}
+
+static const long nelm = 10;
+
+/* All combinations of indices on all array lengths, incl. partially filled */
+static void checkPartial(short dbr_type, const char *valname, const char *chain)
+{
+    epicsInt32 ar[nelm], expect[nelm];
+    long bad[nelm + 1] = {0};
+    long badOpen = 0, badMax = 0;
+    DBADDR valaddr;
+
+    testHead("Partially filled array, all index combinations, %s", valname);
+    for (long k = 0; k < nelm; k++) ar[k] = 10 + k;
+    (void) dbNameToAddr(valname, &valaddr);
+
+    for (long s = -nelm - 2; s <= nelm + 2; s++) {
+        for (long e = -nelm - 2; e <= nelm + 2; e++) {
+            for (long i = 1; i <= 3; i++) {
+                char name[80];
+
+                epicsSnprintf(name, sizeof(name), "%s{arr:{s:%ld,e:%ld,i:%ld}%s}",
+                              valname, s, e, i, chain);
+                dbChannel *pch = dbChannelCreate(name);
+                if (!pch || dbChannelOpen(pch)) {
+                    if (!badOpen++) testDiag("can't open %s", name);
+                    if (pch) dbChannelDelete(pch);
+                    continue;
+                }
+                long most = 0;
+                for (long n = 0; n <= nelm; n++) {
+                    db_field_log *pfl[2];
+                    long count = expected(s, i, e, n, expect);
+                    bool ok = true;
+
+                    if (count > most) most = count;
+
+                    (void) dbPutField(&valaddr, DBR_LONG, ar, n);
+                    /* Two at a time, which are neighbors in the free list */
+                    for (int j = 0; j < 2; j++)
+                        pfl[j] = dbChannelRunPostChain(pch, db_create_read_log(pch));
+                    for (int j = 0; j < 2; j++) {
+                        ok = ok && pfl[j]->no_elements == count &&
+                            fl_equals_array(dbr_type, pfl[j], expect);
+                        db_delete_field_log(pfl[j]);
+                    }
+                    if (!ok && !bad[n]++)
+                        testDiag("wrong result for %s with %ld elements", name, n);
+                }
+                if (dbChannelFinalElements(pch) != most && !badMax++)
+                    testDiag("%s has final no_elements %ld, should be %ld",
+                             name, dbChannelFinalElements(pch), most);
+                dbChannelDelete(pch);
+            }
+        }
+    }
+    testOk(badOpen == 0, "all channels opened (%ld failed)", badOpen);
+    testOk(badMax == 0, "final no_elements is the maximum (%ld wrong)", badMax);
+    for (long n = 0; n <= nelm; n++)
+        testOk(bad[n] == 0, "array with %ld elements (%ld wrong)", n, bad[n]);
+}
+
+static void checkExtremeIndices()
+{
+    epicsInt32 ar[nelm] = {10,11,12,13,14,15,16,17,18,19};
+    static const epicsInt32 maxInt = 2147483647;
+    static const epicsInt32 minInt = -maxInt - 1;
+    static const struct {
+        epicsInt32 start, incr, end;
+        long first, count;
+    } tests[] = {
+        {minInt, 1, maxInt, 0, nelm},
+        {minInt, maxInt, maxInt, 0, 1},
+        {5, maxInt, maxInt, 5, 1},
+        {0, 1, minInt, 0, 1},
+        {maxInt, 1, maxInt, 0, 0},
+        {maxInt, 1, minInt, 0, 0}
+    };
+    DBADDR valaddr;
+
+    testHead("Extreme index values");
+    (void) dbNameToAddr("x.VAL", &valaddr);
+    (void) dbPutField(&valaddr, DBR_LONG, ar, nelm);
+
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        char name[80];
+
+        epicsSnprintf(name, sizeof(name), "x.VAL{arr:{s:%ld,i:%ld,e:%ld}}",
+                      (long) tests[i].start, (long) tests[i].incr, (long) tests[i].end);
+        dbChannel *pch = dbChannelCreate(name);
+        if (!pch || dbChannelOpen(pch))
+            testAbort("can't open %s", name);
+        db_field_log *pfl = dbChannelRunPostChain(pch, db_create_read_log(pch));
+        testOk(pfl->no_elements == tests[i].count &&
+               fl_equals_array(DBR_LONG, pfl, ar + tests[i].first),
+               "%s selects %ld elements (%ld)", name, tests[i].count, pfl->no_elements);
+        db_delete_field_log(pfl);
+        dbChannelDelete(pch);
+    }
+}
+
+/* The link structure is shorter than the long string that clients see, so
+ * the filters must not copy from the record.
+ */
+static void checkLink(const char *name)
+{
+    char buf[1024] = "";
+    long nReq = sizeof(buf);
+
+    testHead("Link field as long string, %s", name);
+    dbChannel *pch = dbChannelCreate(name);
+    if (!pch || dbChannelOpen(pch))
+        testAbort("can't open %s", name);
+    db_field_log *pfl = db_create_read_log(pch);
+    pfl = dbChannelRunPreChain(pch, pfl);
+    pfl = dbChannelRunPostChain(pch, pfl);
+    testOk(!dbfl_has_copy(pfl), "no copy made from the record");
+    testOk(!dbChannelGetField(pch, DBR_CHAR, buf, NULL, &nReq, pfl),
+           "link can be read");
+    testOk(strncmp(buf, "x.NELM ", 7) == 0, "link is '%s'", buf);
+    db_delete_field_log(pfl);
+    dbChannelDelete(pch);
+}
+
 MAIN(arrTest)
 {
     dbEventCtx evtctx;
     const chFilterPlugin *plug;
     char arr[] = "arr";
 
-    testPlan(1402);
+    testPlan(1402 + 3 + 4 * 13 + 6 + 4 * 3);
 
     /* Prepare the IOC */
 
@@ -329,6 +470,22 @@ MAIN(arrTest)
     check(DBR_LONG);
     check(DBR_DOUBLE);
     check(DBR_STRING);
+
+    /* check() leaves the arrays with an offset */
+    const char *offnames[] = {"x.OFF", "y.OFF", "z.OFF"};
+    for (int i = 0; i < 3; i++)
+        testdbPutFieldOk(offnames[i], DBR_LONG, 0);
+
+    checkPartial(DBR_LONG, "x.VAL", "");
+    checkPartial(DBR_DOUBLE, "y.VAL", "");
+    checkPartial(DBR_STRING, "z.VAL", "");
+    checkPartial(DBR_LONG, "x.VAL", ",arr:{}");
+    checkExtremeIndices();
+
+    checkLink("l.SDIS$[0:-1]");
+    checkLink("l.SDIS$[-1000:1023]");
+    checkLink("l.SDIS${ts:{}}");
+    checkLink("l.SDIS${ts:{},arr:{}}");
 
     db_close_events(evtctx);
 
